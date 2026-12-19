@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "WeChat IME voice",
+    "description": "Click the composer microphone to use WeChat Input Method (WeType) dictation: the plugin presses WeType's own voice shortcut and WeType types the text into the DSH draft. Windows only; WeType must be installed with voice input enabled; recognition runs in Tencent's cloud and needs a network. Enabling this plugin temporarily disables the built-in voice input; disabling the plugin restores it. The plugin details page configures the shortcut, injection mode and foreground guard."
+  }
+}

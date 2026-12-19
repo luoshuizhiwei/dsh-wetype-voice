@@ -1,0 +1,122 @@
+# 验证记录
+
+> 说明：文中 `evidence/...` 链接指向开发工作区的本机测试证据（整屏截图与脱敏日志），未随仓库公开；仓库内保留可复现的 `tests/` 与 `docs/images/` 精选截图。
+
+
+日期：2026-12-19（Asia/Hong_Kong）。DSH `0.3.0-rc.4`，Windows x64。
+
+> **更新（06:16–06:40，第二轮动手）**：期间微信输入法自动升级到 **3.0.4.27**。从它自己的设置页读到：**「启动语音输入」的快捷键是「左Ctrl F1」**（勾选状态），「按住说话」未启用。此前一轮试的 `ctrl+win` 等 9 个候选全部 miss，原因就是本机绑定被设成了 `lctrl+f1`。本轮已把默认快捷键改为 `lctrl+f1`，修掉一个 UTF-8 状态探测 bug，并**完成了真实点击 → 语音窗 → 合成语音 → 文字进草稿的端到端验证**。详见 §3。以下 §1、§2 中涉及 `ctrl+win` 的默认值描述以本轮为准。
+
+## 1. 静态与离线测试
+
+| 检查 | 结果 | 证据 |
+|---|---|---|
+| `node --check` 三个 JS 文件 | 通过 | 本文件同目录 evidence 未单独保存；见任务记录 |
+| PowerShell 解析 `lib/injector.ps1` | 通过 | `PS syntax OK` |
+| 注入器协议：`PARSE\|ctrl+win` | `OK\|ctrl+win` | [injector-protocol-test.txt](../evidence/injector-protocol-test.txt) |
+| `PARSE\|ctrl+shift+win` | `OK\|ctrl+shift+win` | 同上 |
+| `PARSE\|ctrl+bogus` | `ERR\|unknown key 'bogus'` | 同上 |
+| `PARSE\|hyper+space` | `ERR\|unknown modifier 'hyper'` | 同上 |
+| `SEND\|ctrl+win\|list:__no_such_process__\|0\|scan` | `SKIP\|foreground is 'DeepSeek Harness.exe', not in allow list`（未发键） | 同上 |
+| `STATE\|语音` | `OK\|hidden` | 同上 |
+| Host 冒烟 `tests/host-smoke.mjs` | **HOST SMOKE PASSED**：status/probe/state/ping/save/override、跨站 Origin 拒绝、opaque origin 拒绝、同源放行、跨站 Referer 拒绝、未知 op 400 | [host-smoke.txt](../evidence/host-smoke.txt) |
+| Client 模块加载 `tests/client-load.mjs` | **CLIENT LOAD PASSED**：id 为 `@luoshuizhiwei/dsh-wetype-voice`；在 `conversation.input.activity` 注册 `wetype-voice`；在 `plugins.row.config` 注册 `@luoshuizhiwei/dsh-wetype-voice#wetype-voice` | [client-load.txt](../evidence/client-load.txt) |
+
+## 2. 安装
+
+- 安装前备份：`evidence/backup-before-install/`（`package.json`、`cordis.patch.yml`、`pnpm-lock.yaml`、`pnpm-workspace.yaml` + SHA256）。
+- `plugin_manager install_bundle`，target = `<工作区>\package`：
+  - 返回 `application: applied`，`enabled: true`，`changed: true`，`warnings: []`，`packageResult.exitCode = 0`，bundle `@luoshuizhiwei/dsh-wetype-voice` 0.1.0。
+- `plugin_manager list_plugins`（offset 250）：
+  - `include:wetype-voice`：`enabled: true`，`fiberPhase: active`。
+  - `include:speech-to-text`、`include:speech-to-text-sensevoice`、`include:speech-to-text-deepseek`、`include:api-speech-to-text`、`include:ui-voice-input`：全部 `enabled: false`，`fiberPhase: null`。
+  - 其它插件未显示异常（例如 `include:dsh-desktop-restart` 仍 active）。
+- `cordis_inspect` Client `Slots.listSubTree`：
+  - `conversation.input.activity` occupants：`{registrant: "@luoshuizhiwei/dsh-wetype-voice", id: "wetype-voice", order: 40, active: true}`。
+  - `plugins.row.config` occupants 含 `{registrant: "@luoshuizhiwei/dsh-wetype-voice", key: "@luoshuizhiwei/dsh-wetype-voice#wetype-voice", active: true}`。
+- 改动 profile 后，`set_bundle` / `set_plugin` 均返回 `application: applied`；`status` 中 `lastResult=null, triggers=0`，说明 Host 已重载（HMR），无需手动重启。
+- 安装后的 `/wetype/api status`（HTTP 200）：`hotkey=ctrl+win`，`injectMode=scan`，`guard=auto`，`weType.installed=true`，`weType.version=3.0.4.16`，`expectedExeName=DeepSeek Harness.exe`，`scriptPath` 指向新包。见 [installed-status.json](../evidence/installed-status.json)。
+
+## 3. 第二轮：真实触发与端到端验证（已通过）
+
+微信输入法 3.0.4.27（2026-12-19 自动升级）。从微信输入法 → 设置 → 快捷键 截图读到：
+- 「启动语音输入」已勾选，绑定为 **左Ctrl F1**（lctrl+f1）；「按住说话」未启用。
+- 截图存 [wetype-30427-shortcuts.png](../evidence/wetype-30427-shortcuts.png)。
+
+本轮发现并修复的两个问题：
+
+1. **默认快捷键不是本机实际绑定**：把默认 hotkey 改为 lctrl+f1（lib/index.js DEFAULTS、cordis.patch.yml、client.js 默认/占位提示、DETECT_CANDIDATES 首位）。$DSH_HOME/wetype-voice.json 也保存为 lctrl+f1。
+2. **状态探测中文参数经 stdin 乱码**：Node 以 UTF-8 写 STATE|语音，Windows PowerShell 用 OEM 代码页解码，导致 STATE|语音 永远 OK|hidden。修复：injector.js 的 state() 在默认 needle 为「语音」时只发 STATE（不带参数，由注入器内置默认值）；injector.ps1 加 [Console]::InputEncoding = UTF8；同时修掉候选表里无效的 lalt+shift、alt+shift（shift 不是主键）。
+
+验证结果：
+
+| 步骤 | 结果 | 证据 |
+|---|---|---|
+| 独立注入器 SEND\|lctrl+f1\|any\|0\|scan 后看窗口 | 发出 OK\|lctrl+f1，WeType 语音窗变为可见 [wetype.flutter.setting|语音输入]；再发一次隐藏 | 工具输出记录；语音窗 class/title 与 §2 一致 |
+| 插件 API 	rigger（lctrl+f1，DSH 前台，guard auto） | {"ok":true,"code":"OK","detail":"OK|lctrl+f1","listening":true,"wasListening":false}；state 返回 listening:true, OK\|visible\|wetype.flutter.setting\|语音输入\|0x3F0E10；再 trigger 返回 listening:false, wasListening:true，state 回到 hidden | 工具输出；/wetype/api |
+| **真实点击 DSH 输入框麦克风按钮**（物理坐标 1093,987，用 SetCursorPos+mouse_event） | 插件 	riggers 由 4 变 5，lastResult=OK\|lctrl+f1，state 返回 listening:true | [click-mic-voice-pill.png](../evidence/click-mic-voice-pill.png)（DSH 输入框上方出现微信输入法绿色语音条） |
+| 合成语音输入：WeType 监听中用 System.Speech 朗读「测试语音输入，今天天气不错。」 | DSH 输入框草稿出现「测试语音输入，今天天气不错」 | [e2e-speech-transcribed-into-composer.png](../evidence/e2e-speech-transcribed-into-composer.png) |
+| 再次 trigger 结束听写 | {"ok":true,"code":"OK","listening":false,"wasListening":true}，state hidden；草稿文字保留 | [e2e-after-stop.png](../evidence/e2e-after-stop.png) |
+| 清理测试草稿 | 在 DSH 输入框 Ctrl+A、Delete，草稿清空，恢复为占位符「发消息或创建任务…」 | 最后一张截图；未发送任何消息 |
+
+结论：**点击 DSH 输入框的麦克风按钮 → 微信输入法语音窗弹出 → 说话 → 文字进入 DSH 草稿 → 再点一次结束** 的端到端链路已验证（用系统合成语音代替人声，因为本机默认麦克风是扬声器回环/虚拟设备，无法让真人说话）。本机微信输入法实际快捷键是 lctrl+f1，插件默认值已改为它。
+
+> 附注：验证中一次 Ctrl+A 意外打开了系统界面（Microsoft Store 窗口），已关闭；DSH 草稿已清空。验证期间 DSH 窗口被移动/激活过，当前焦点在 DSH 输入框。
+
+## 3b. 第一轮记录（历史，未通过 / 未确认）
+
+- `POST /wetype/api {"op":"state"}` → `{"ok":true,"listening":false,"detail":"OK|hidden"}`。
+- `POST /wetype/api {"op":"trigger"}`（DSH 在前台，guard auto 放行）→
+  `{"ok":true,"op":"trigger","code":"OK","detail":"OK|ctrl+win","hotkey":"ctrl+win","listening":false,"wasListening":false}`。
+  也就是：**快捷键已经发出，但 1.2 秒内没有看到微信输入法的「语音输入」窗口**。
+- 用插件 `detect`（在安全测试窗被 `AttachThreadInput` 强置前台后，临时把 guard 改 any，测完已恢复 auto）逐试了 9 个候选：
+  `ctrl+win, ralt+space, rctrl+space, lalt+space, ctrl+space, ctrl+alt+space, rctrl+ralt+space, lctrl+space, shift+space` → 全部 `miss`。
+  （原始候选里 `lalt+shift`、`ralt+shift` 已从候选表移除：`shift` 不是主键，必然 `ERR|unknown key 'shift'`。）
+- 另外，在测试文本框里用 `SendInput` 扫描码发送 `a`，微信输入法的候选窗 `WeType.NativeCandidate.*` 变为可见，证明本机 WeType 是活跃输入法、`SendInput` 能到达它；但 `ctrl+win`（短按与按住 1.8 秒）和 `ralt+space` 都没让语音窗可见。
+- 结论：**无法确认微信输入法 PC 版当前启用了语音输入或它的实际快捷键是什么**。插件已正确发送了 `ctrl+win`（Injector 返回 OK），但没有语音窗；需要用户在微信输入法设置里核对。可能原因：语音输入未开启、快捷键被改成了候选表外的组合、或该版本 PC 端语音入口需从状态栏/其他入口触发。
+
+## 4. 未验证（本轮之后仍保留的边界）
+
+- **真人对着麦克风说话**：本轮用 System.Speech 合成语音经默认输出设备播放，由微信输入法识别并写入草稿，证明链路通；但没有用真人声/本机默认麦克风（默认输入是虚拟/回环设备）做声学验证。
+- **视觉细节**：已截图看到绿色语音条出现在输入框上方、草稿出现文字；插件配置页（plugins.row.config）的页面呈现、浅/深色主题未截图。
+- **重启插件联合**：只确认 dsh-desktop-restart 仍 active；未做重启联合测试（不建议合并，见 research.md §5）。
+- 微信输入法若升级改动窗口类/标题，状态探测需更新；配置页可改快捷键，但窗口识别逻辑是硬编码的 wetype.* + 标题含「语音」。
+
+## 5. 下一步
+
+1. 用户在微信输入法 → 设置 → 语音输入 确认语音输入已开启；在 设置 → 快捷键 → 语音输入 查看实际绑定。
+2. 在 DSH → 插件 → 微信输入法语音 → 配置：点「录入」按实际快捷键，或把实际组合手动填入 `语音快捷键` → 保存 → 试一次。
+3. 如果试出来有效，可把该组合加入 `DETECT_CANDIDATES`（目前只含 9 个常见组合）。
+4. 如果想回退：在插件页禁用「微信输入法语音」→ 官方语音输入 5 条恢复（`cordis.patch.yml` 中的用户 `speech-to-text` 配置未动）。或 `plugin_manager remove_bundle` / `set_bundle enabled false`。
+
+---
+
+## 4. 第三轮验证（2026-12-19 12:45–14:10，插件 0.2.0）
+
+### 4.1 离线与组件测试（全部 PASS）
+
+| 检查 | 结果 | 证据 |
+|---|---|---|
+| `tests/host-smoke.mjs` | **HOST SMOKE PASSED**（新增 autoSend 默认 false/600、保存与校验、verified 写入、versionChanged 检出与清除） | [host-smoke.txt](../evidence/host-smoke.txt) |
+| `tests/client-load.mjs` | **CLIENT ALL PASSED**（shortcuts 注册 id/默认键、resolve 触发、350ms 延迟、600ms 防抖、DOM 兜底、缺服务降级、meta 加载） | [client-load.txt](../evidence/client-load.txt) |
+| `tests/button-autosend.mjs`（新） | **BUTTON AUTOSEND PASSED**（7 项：自动发送关永不提交 / 开提交一次 / 草稿未变不发 / 静音收尾发 / 延迟内点击取消 / 错误 toast / 配置页新控件与升级提示条渲染） | [button-autosend.txt](../evidence/button-autosend.txt) |
+| `node --check lib/index.js` / `client.js` | 通过（exit 0） | 本轮命令输出 |
+| `lib/injector.ps1` UTF-8 BOM | 保留（EF BB BF） | 本轮命令输出 |
+
+### 4.2 实机（Windows，DSH 0.3.0-rc.4，WeType 3.0.4.27）
+
+| 项 | 结果 | 证据 |
+|---|---|---|
+| 插件重载到 0.2.0 | 通过：插件页显示 v0.2.0；`status` 返回 `autoSend:false, autoSendDelayMs:600, verified:{version:'3.0.4.27',hotkey:'lctrl+f1'}, versionChanged:false` | `evidence/round3-plugin-page-v0.2.0.png`；`/wetype/api` 输出 |
+| 点麦克风开始 → `verified` 写入 → 再点结束 | 通过：`trigger` → `listening:true` → `verified` 写入覆盖文件 → 再 `trigger` → `listening:false` | `/wetype/api` 输出；`~/.dsh/wetype-voice.json` |
+| 右键麦克风打开插件页 | 通过：直接跳到「微信输入法语音 v0.2.0」插件详情页 | [round3-rightclick-opens-plugin.png](../evidence/round3-rightclick-opens-plugin.png) |
+| Ctrl+Shift+D 开始听写 | 通过：`triggers` 5→6，`state.listening=true`（微信输入法语音窗可见），DSH 输入框上方出现绿色语音条 | [round3-shortcut-listening.png](../evidence/round3-shortcut-listening.png) |
+| 再按 Ctrl+Shift+D 结束 | 通过：`triggers` 6→7，`state.listening=false` | `/wetype/api` 输出 |
+| 结束后的状态核对 | `state.listening=false`；`autoSend=false`；覆盖文件仅 `hotkey/injectMode/guard/allowProcesses/leadMs/verified`；未发送任何测试消息 | `~/.dsh/wetype-voice.json` |
+
+### 4.3 未实机验证 / 限制
+
+- **自动发送的真实提交**：仅通过 mock host 的组件测试验证（`inputActions.submit()` 调用时机与次数、草稿对比、取消规则）；未在当前会话真实发送消息。需用户在配置页勾选「说完自动发送」后自测。
+- **配置页新版实拍**：未拿到截图（桌面焦点多次被其他窗口抢占）；渲染由 `button-autosend.mjs` 的断言覆盖。
+- **浅色主题**：未实拍。
+- **系统级全局热键**：Ctrl+Shift+D 仅在 DSH 窗口内有效（且 `guard=auto` 要求 DSH 前台）；未实现 DSH 不在前台时的系统热键。

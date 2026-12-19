@@ -1,0 +1,117 @@
+# CI for @luoshuizhiwei/dsh-wetype-voice
+#
+# 三个阶段：test（每次 push / PR 跑离线测试）、publish（推 v* 标签时用 npm OIDC
+# 可信发布）、release（发布成功后给同一个标签建 GitHub Release）。
+#
+# 1. test：纯 Node 离线测试，三平台都能跑；Windows 额外覆盖真实 PowerShell 注入器。
+# 2. publish：用 OIDC Trusted Publishing（npm 侧登记「这个仓库的 ci.yml 可以发布」），
+#    本机和仓库里都不存 npm 令牌。首次发布（包还不存在时 npm 不接受登记）由本机手动完成。
+# 3. release：正文取自标签注解（注解必须经 API 读，actions/checkout 检出的标签不带注解）。
+name: ci
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: [20, 22, 24]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Run offline tests
+        run: npm test
+
+  publish:
+    # 只有打标签（v0.2.0 这类）才发布；普通提交只测试。
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write   # OIDC：向 npm 证明「这次发布来自这个仓库」
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Verify release tag matches package version
+        run: node -e 'const p = require("./package.json"); const expected = "v" + p.version; if (process.env.GITHUB_REF_NAME !== expected) { console.error("Expected tag " + expected + ", got " + process.env.GITHUB_REF_NAME); process.exit(1); }'
+
+      # OIDC 需要 npm ≥ 11.5.1 与 Node ≥ 22.14；Node 24 自带的 npm 已满足，显式升到 latest 保险。
+      - name: Ensure npm supports OIDC (>= 11.5.1)
+        run: npm install -g npm@latest
+
+      # 首次发布（本机手动 npm publish 0.2.0）时该版本已存在；标签重推或重跑时
+      # npm 会报 EPUBLISHCONFLICT。这里先查版本：已存在就跳过，不算失败。
+      - name: Skip when this version is already on npm
+        id: exists
+        run: |
+          if npm view "$(node -p "require('./package.json').name")@$(node -p "require('./package.json').version")" version >/dev/null 2>&1; then
+            echo "already=true" >> "$GITHUB_OUTPUT"
+            echo "该版本已在 npm 上，跳过发布。"
+          else
+            echo "already=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # prepublishOnly 未设置；测试已由 test job 把关。
+      # 不设 NODE_AUTH_TOKEN：npm ≥ 11.5.1 检测到 GitHub OIDC 环境会优先走短命令牌。
+      - name: Publish to npm (OIDC trusted publishing)
+        if: steps.exists.outputs.already != 'true'
+        run: npm publish --ignore-scripts
+
+  release:
+    # 排在 publish 之后：Release 出现就说明 npm 上确实有对应版本。
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # 建 Release 需要写仓库内容
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          # 已存在（手动建过 / 重跑）就保留现有正文，避免 HTTP 422 红叉。
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag 已存在，保留现有正文，跳过创建。"
+            exit 0
+          fi
+
+          prev="$(git describe --tags --abbrev=0 "${tag}^" 2>/dev/null || true)"
+          kind="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" --jq .object.type)"
+          if [ "$kind" = "tag" ]; then
+            object="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" --jq .object.sha)"
+            note="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${object}" --jq .message)"
+          else
+            note="$(git log -1 --pretty=%s)"
+          fi
+          {
+            printf '%s\n\n' "$note"
+            if [ -n "$prev" ]; then
+              printf '**Full Changelog**: https://github.com/%s/compare/%s...%s\n' "$GITHUB_REPOSITORY" "$prev" "$tag"
+            fi
+          } > release-notes.md
+          gh release create "$tag" --title "$tag" --notes-file release-notes.md --verify-tag

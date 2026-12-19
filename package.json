@@ -1,0 +1,68 @@
+{
+  "name": "@luoshuizhiwei/dsh-wetype-voice",
+  "version": "0.2.0",
+  "description": "Use WeChat Input Method (WeType) dictation from the DSH composer microphone button. Windows only; drives WeType's own voice shortcut instead of the built-in SenseVoice recognizer.",
+  "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
+  "license": "MIT",
+  "author": "luoshuizhiwei",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "wetype",
+    "wechat-input-method",
+    "speech-to-text",
+    "dictation",
+    "windows"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/luoshuizhiwei/dsh-wetype-voice.git"
+  },
+  "bugs": {
+    "url": "https://github.com/luoshuizhiwei/dsh-wetype-voice/issues"
+  },
+  "homepage": "https://github.com/luoshuizhiwei/dsh-wetype-voice#readme",
+  "scripts": {
+    "test": "node tests/host-smoke.mjs && node tests/client-load.mjs && node tests/button-autosend.mjs"
+  },
+  "main": "lib/index.js",
+  "exports": {
+    ".": {
+      "default": "./lib/index.js"
+    },
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "lib",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "README.en.md",
+    "LICENSE",
+    "NOTICE.md"
+  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.4",
+    "node": ">=20"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-slots"
+      ]
+    }
+  }
+}

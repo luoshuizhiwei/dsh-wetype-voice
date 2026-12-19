@@ -1,0 +1,113 @@
+# WeType voice input for DSH · dsh-wetype-voice
+
+**Turns the microphone button beside the DSH composer into WeChat Input Method (WeType) dictation.** Click the mic, the plugin presses WeType's own voice shortcut, WeType opens its "语音输入" window, and the recognized text lands straight in the DSH draft — recognition, punctuation and insertion are all done by WeType. DSH never touches the audio.
+
+English | [简体中文](README.md)
+
+> Found a problem or have an idea? Tell us on [GitHub Issues](https://github.com/luoshuizhiwei/dsh-wetype-voice/issues).
+
+![Microphone in the composer and the expanded dictation row](https://raw.githubusercontent.com/luoshuizhiwei/dsh-wetype-voice/master/docs/images/listening-with-draft.png)
+
+> Windows only. Requires WeChat Input Method (WeType) installed with its voice input enabled; WeType's PC recognition goes through Tencent's cloud, so an internet connection is required. Not an official Tencent/WeChat or DeepSeek project.
+
+## Why this exists
+
+DSH's built-in voice input uses a local SenseVoice model that has to be downloaded separately. If you already type with WeChat Input Method, its speech recognition is on the machine and its Chinese punctuation is familiar. This plugin does not build another recognizer — it wires DSH's microphone button to WeType's own voice input, so:
+
+- recognition, punctuation and your personal dictionary follow WeType's settings;
+- no extra model or VRAM, and no calls to DeepSeek's speech API;
+- text stays in the draft where you can edit or delete it — **nothing is sent for you by default**.
+
+## Usage
+
+![Microphone button at the bottom-right of the composer](https://raw.githubusercontent.com/luoshuizhiwei/dsh-wetype-voice/master/docs/images/composer-mic-idle.png)
+
+1. After enabling the plugin under "Plugins", a microphone button (28×28 outline icon, title "语音输入（微信输入法）") appears where the official voice button used to be.
+2. Click it: if the shortcut matches, WeType opens its "语音输入" window and the DSH composer toolbar **expands into one row** — a round stop button on the left, a pulsing green dot with "微信输入法正在听，说完点一下结束" in the middle, and a "完成" button on the right. Spoken text is written into the draft by WeType itself; click either button to finish (WeType also finishes on its own after about 1–3 seconds of silence).
+3. If nothing happens: open Plugins → Installed → 微信输入法语音 → click the row title "微信输入法语音" to reach the config page and check "语音快捷键". On WeType 3.0.4.27 here the binding is **Left Ctrl + F1** (`lctrl+f1`), which is also the plugin default; newer WeType builds may default to `ctrl+win`, so both are in the auto-detect list. Use "录入" to press your actual shortcut, or "自动探测" to let the plugin try candidates, or type it and click "保存". Changes apply on the next click, no restart needed.
+4. Still no voice window: check WeType → 设置 → 语音输入 that voice input is enabled, and 设置 → 快捷键 → 语音输入 for the binding.
+5. Don't click "完成" repeatedly while dictating: once the finish request is sent the button turns grey and spins; wait for the mic icon to come back.
+
+### Other shortcuts
+
+- **Right-click the microphone**: opens this plugin's page in the plugin manager directly.
+- **Ctrl+Shift+D** (while a DSH window is in front): start / stop dictation, same as clicking the mic. Registered through DSH's official shortcuts service, so it shows up in DSH Settings → Shortcuts and can be rebound; if the service is missing or the default conflicts, a page-level key listener takes over, and failing that the mic button alone still works.
+- **Auto-send after dictation** (off by default): enable it on the config page and save. When on, after dictation ends and the draft has more text than before, the plugin waits a moment (600 ms by default, 0–3000 adjustable) and submits; an unchanged draft is never sent; clicking the microphone during the delay cancels that send.
+- **WeType upgrade notice**: the plugin remembers the last WeType version and binding that worked. After WeType auto-updates, a yellow banner on the config page asks you to check the shortcut or run "自动探测"; saving or a successful detect clears it.
+
+## Installation
+
+```sh
+dsh plugin add @luoshuizhiwei/dsh-wetype-voice
+```
+
+After installing or updating, **fully quit and reopen DSH** so the UI and the host load the same version.
+
+Once enabled, this plugin's bundle patch disables the five official voice-input rows (mic button, speech service, SenseVoice, DeepSeek speech provider, HTTP speech API). **Disabling this plugin under "Plugins" restores the official voice input**; your `speech-to-text.defaultProvider` setting is left untouched.
+
+## Configuration
+
+Settings live in `$DSH_HOME/wetype-voice.json` (default `~/.dsh/wetype-voice.json`), storing only your overrides — the profile's `cordis.patch.yml` is not rewritten. The plugin also writes `verified: { version, hotkey, at }` there — the last WeType version and binding confirmed working, used for the upgrade notice.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `hotkey` | `lctrl+f1` | Must match WeType's "start voice input" shortcut. Modifiers: `ctrl/alt/shift/win`, `lctrl/rctrl/lalt/ralt/lshift/rshift/lwin/rwin`; main key: letters/digits/F1–F12/space etc.; `win` may also be the final main key (e.g. `ctrl+win`) |
+| `injectMode` | `scan` | `scan` scan codes (default, closest to a physical key) / `vk` virtual-key codes. No `both`: WeType's voice shortcut is a toggle, sending the chord twice turns it off again |
+| `guard` | `auto` | `auto` only sends keys while this app (`DeepSeek Harness.exe`) is in front; `list` only processes in `allowProcesses`; `any` no check |
+| `allowProcesses` | `[]` | Allowed process names for `guard = list` |
+| `leadMs` | `60` | Delay before sending the chord (ms, 0–2000) |
+| `autoSend` | `false` | Send after dictation (off by default) |
+| `autoSendDelayMs` | `600` | Delay before auto-send (ms, 0–3000) |
+
+![Right-clicking the microphone opens the plugin page](https://raw.githubusercontent.com/luoshuizhiwei/dsh-wetype-voice/master/docs/images/right-click-plugin-page.png)
+
+## Troubleshooting
+
+- **Button turns red / error bubble appears**: the chord was sent but WeType's "语音输入" window did not show up within ~1.2 s. Usually the shortcut differs or WeType voice input is off. Check the paths above; click "自动探测快捷键" on the config page.
+- **SKIP / foreground is not DSH**: bring DSH to the front and click again; or set `guard` to `list` and add the process name (e.g. your browser when using DSH Web).
+- **unknown key**: check the `hotkey` spelling; supported names are in `lib/injector.ps1` (`ScanCodes` / `Modifiers`).
+- **Words don't appear**: make sure the DSH composer has focus; the plugin only opens WeType's voice window — WeType inserts the text.
+- **Auto-send did not fire**: make sure "说完自动发送" is ticked and saved, that the draft actually gained text, and that you did not click the mic during the delay (which cancels the send).
+- **Ctrl+Shift+D does nothing**: make sure a DSH window is in front; check DSH Settings → Shortcuts that "微信输入法语音输入（开始/结束）" was not rebound or conflicting. A system-wide hotkey (DSH in the background) is not implemented.
+
+## Known limitations
+
+- **Windows only**: injection relies on Windows `SendInput` and PowerShell; macOS / Linux are not supported.
+- **Depends on WeType's own voice input**: if WeType is missing, voice input is off, or the shortcut differs, the plugin can only report an error — it cannot transcribe for you.
+- **Not a system-wide hotkey**: Ctrl+Shift+D only works inside a DSH window (and `guard=auto` requires DSH in front).
+- **Auto-send is off by default**: when enabled it really does press send for you; check the delay and your use case first.
+- **WeType upgrades may change the window class/title or the shortcut**: state detection looks for a `wetype.*` window whose title contains "语音"; if that breaks after an upgrade, the config page flags it and the plugin needs an update.
+
+## Feedback
+
+- **Bug reports / ideas**: open an issue at [GitHub Issues](https://github.com/luoshuizhiwei/dsh-wetype-voice/issues) — Chinese or English is fine.
+- **Helpful details**: DSH version, WeType version (shown at the top of the config page), what you clicked and what you saw (screenshots welcome).
+
+## Implementation
+
+- `cordis.patch.yml`: disables the five official voice rows and inserts `wetype-voice`.
+- `lib/index.js`: host half, `POST /wetype/api` (loopback / same-origin guarded; `status / probe / state / trigger / detect / save / ping ...`), manages the override file and drives the injector.
+- `lib/injector.ps1` + `lib/injector.js`: warm PowerShell helper using `SendInput` + `KEYEVENTF_SCANCODE`; supports `win` as main key (`KEYEVENTF_EXTENDEDKEY`); foreground guard; detects listening by a visible `wetype.*` window whose title contains "语音".
+- `client.js`: microphone button in the `conversation.input.activity` slot (same spot as the official voice button); config page in the `plugins.row.config` slot. Only `require("react")` and `slots`; optionally reads `shortcuts` (hotkey) and `pluginNavigation` (right-click → plugin page), skipping them when absent.
+
+Development / tests: `node tests/host-smoke.mjs`, `node tests/client-load.mjs`, `node tests/button-autosend.mjs` (Node ≥ 20; on Windows they additionally exercise the local PowerShell injector and WeType). See [docs/verification.md](docs/verification.md), [docs/optimization.md](docs/optimization.md), [docs/research.md](docs/research.md), [docs/design.md](docs/design.md) (Chinese).
+
+## Relation to upstream
+
+Based on ideas and code from [shimiei/dsh-wetype-voice](https://github.com/shimiei/dsh-wetype-voice) 0.2.0 (MIT). Main changes:
+
+- `injector.ps1`: `win` can be a main key (previously `ctrl+win` returned `unknown key 'win'`); added read-only `PARSE` test command; removed `both` mode (same chord twice toggles off).
+- Default hotkey `lctrl+f1` (measured on WeType 3.0.4.27); `detect` tries `lctrl+f1` then `ctrl+win`.
+- Also disables `speech-to-text-deepseek` (missed upstream).
+- Host route is explicitly `auth: 'anonymous'` with its own loopback / same-origin guard, for DSH 0.3.0 default route auth.
+- Fixed state detection: `STATE|语音` sent as UTF-8 was decoded with the OEM code page by Windows PowerShell and always returned hidden; now only `STATE` is sent (built-in default) and `[Console]::InputEncoding = UTF8`.
+- After triggering, polls for WeType's voice window and reports an error instead of pretending to listen.
+- UI rewritten in the official voice-input style (28×28 outline mic, expanded capture row hiding the normal controls, `--dsw-alias-*` theme tokens).
+- 0.2.0 additions: right-click → plugin page, Ctrl+Shift+D shortcut, auto-send (off by default), WeType upgrade notice, error toast.
+- Package name and client module id changed to `@luoshuizhiwei/dsh-wetype-voice`; the config page uses a package-scoped key.
+
+Upstream copyright and license are retained in `LICENSE` and `NOTICE.md`. Not an official Tencent/WeChat or DeepSeek project.
+
+## License
+
+MIT
