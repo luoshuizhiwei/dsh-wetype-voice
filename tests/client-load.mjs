@@ -20,6 +20,7 @@ const sandbox = {
     __ModuleLoader__: { load(d) { definition = d } },
     addEventListener(type, fn) { windowListeners.set(type, fn) },
     removeEventListener(type) { windowListeners.delete(type) },
+    innerWidth: 1280, innerHeight: 800,
   },
   document,
   console,
@@ -37,6 +38,7 @@ vm.runInContext(readFileSync(join(pkgRoot, 'client.js'), 'utf8'), sandbox, { fil
 assert.ok(definition, 'module definition was registered')
 assert.equal(definition.id, '@luoshuizhiwei/dsh-wetype-voice')
 const reactStub = {
+  Fragment: Symbol('Fragment'),
   createElement: () => null,
   useCallback: (fn) => fn,
   useEffect: () => {},
@@ -45,11 +47,13 @@ const reactStub = {
 }
 const exports = definition.factory((name) => {
   if (name === 'react') return reactStub
+  if (name === 'react-dom') return { createPortal: (node) => node }
   throw new Error(`unexpected require: ${name}`)
 })
 assert.equal(exports.name, '@luoshuizhiwei/dsh-wetype-voice')
 assert.equal(JSON.stringify(exports.inject), JSON.stringify(['slots']))
 assert.equal(exports.SLOT, 'conversation.input.activity')
+assert.equal(exports.OVERLAY_SLOT, 'shell.overlay')
 assert.equal(exports.CONFIG_SLOT, 'plugins.row.config')
 assert.equal(exports.CONFIG_KEY, '@luoshuizhiwei/dsh-wetype-voice#wetype-voice')
 assert.equal(exports.ENDPOINT, '/wetype/api')
@@ -72,13 +76,16 @@ const ctx = {
 exports.apply(ctx)
 await new Promise((resolve) => setTimeout(resolve, 20))
 
-assert.equal(registrations.length, 2)
+assert.equal(registrations.length, 3)
 assert.equal(registrations[0].options.name, 'conversation.input.activity')
 assert.equal(registrations[0].options.id, 'wetype-voice')
 assert.equal(typeof registrations[0].component, 'function')
 assert.equal(registrations[1].options.name, 'plugins.row.config')
 assert.equal(registrations[1].options.key, '@luoshuizhiwei/dsh-wetype-voice#wetype-voice')
 assert.equal(typeof registrations[1].component, 'function')
+assert.equal(registrations[2].options.name, 'shell.overlay')
+assert.equal(registrations[2].options.id, 'wetype-voice-question')
+assert.equal(typeof registrations[2].component, 'function')
 console.log('CLIENT LOAD PASSED', JSON.stringify(registrations.map((r) => r.options)))
 
 // Shortcut command: id, defaults, handled resolve -> triggers host.
@@ -121,7 +128,7 @@ console.log('META LOAD PASSED')
 // No shortcuts service -> apply still registers slots without throwing.
 let regs2 = 0
 exports.apply({ slots: { inject(n, f) { f() }, register() { regs2++; return () => {} } } })
-assert.equal(regs2, 2)
+assert.equal(regs2, 3)
 console.log('NO-SHORTCUTS FALLBACK PASSED')
 
 // No pluginNavigation -> right click is a no-op (openPluginConfig default).

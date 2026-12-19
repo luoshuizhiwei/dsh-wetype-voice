@@ -1,6 +1,6 @@
 {
   "name": "@luoshuizhiwei/dsh-wetype-voice",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Use WeChat Input Method (WeType) dictation from the DSH composer microphone button. Windows only; drives WeType's own voice shortcut instead of the built-in SenseVoice recognizer.",
   "type": "module",
   "publishConfig": {
@@ -27,7 +27,7 @@
   },
   "homepage": "https://github.com/luoshuizhiwei/dsh-wetype-voice#readme",
   "scripts": {
-    "test": "node tests/host-smoke.mjs && node tests/client-load.mjs && node tests/button-autosend.mjs"
+    "test": "node tests/host-smoke.mjs && node tests/client-load.mjs && node tests/button-autosend.mjs && node tests/question-mic.mjs"
   },
   "main": "lib/index.js",
   "exports": {

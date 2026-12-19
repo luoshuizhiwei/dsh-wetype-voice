@@ -5,7 +5,7 @@
 #
 # 安装方式（DSH 插件管理器原生支持 git 仓库与 tarball 两种来源）：
 #   dsh plugin add github:luoshuizhiwei/dsh-wetype-voice
-#   dsh plugin add https://github.com/luoshuizhiwei/dsh-wetype-voice/releases/download/v0.2.0/dsh-wetype-voice-0.2.0.tgz
+#   dsh plugin add https://github.com/luoshuizhiwei/dsh-wetype-voice/releases/download/v<版本>/dsh-wetype-voice-<版本>.tgz
 #
 # 为什么没有 npm 发布：本机 npm 账号只剩一个只授权给 dsh-desktop-restart 的
 # package-scoped 令牌，新包首次发布需要交互式 2FA 登录；用户决定走 GitHub 通道。

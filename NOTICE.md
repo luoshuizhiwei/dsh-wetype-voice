@@ -23,4 +23,15 @@ Modifications in `@luoshuizhiwei/dsh-wetype-voice` 0.1.0 (2026-12-19):
   WeType's voice window; the config page "test" action reports the same.
 - `package.json`, locales, icon, README: new package identity and metadata.
 
+Later versions (2026-12-19):
+
+- 0.2.0: UI rewritten in the official voice-input style; auto-send (off by
+  default); Ctrl+Shift+D shortcut via DSH's shortcuts service; right-click opens
+  the plugin page; WeType upgrade notice; error toast; `autoSend` /
+  `autoSendDelayMs` settings.
+- 0.2.1: auto-send fires only when the user clicks DSH's own 完成 button (WeType's
+  own finish, silence auto-finish and mic toggle never send); a microphone is
+  portalled into ask-user question answer fields ("其他" free-text answers); the
+  mic no longer keeps a hover tint after finishing.
+
 No changes were made to the upstream recognizer protocol or to WeType itself.

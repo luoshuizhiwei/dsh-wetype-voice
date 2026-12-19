@@ -23,12 +23,16 @@ window.__ModuleLoader__.load({
 		Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
 
 		let react = require("react");
+		let reactDom = require("react-dom");
 		const h = react.createElement;
+		const Fragment = react.Fragment;
 		const { useCallback, useEffect, useRef, useState } = react;
+		const createPortal = reactDom && typeof reactDom.createPortal === "function" ? reactDom.createPortal : undefined;
 
 		const name = "@luoshuizhiwei/dsh-wetype-voice";
 		const inject = ["slots"];
 		const SLOT = "conversation.input.activity";
+		const OVERLAY_SLOT = "shell.overlay";
 		const ENDPOINT = "/wetype/api";
 
 		/**
@@ -39,6 +43,10 @@ window.__ModuleLoader__.load({
 		const hostMeta = { autoSend: false, autoSendDelayMs: 600, versionChanged: false, verified: null, weType: null, shortcut: "pending", shortcutError: "" };
 		let openPluginConfig = () => {};
 		let lastShortcutAt = 0;
+		/** Last known pointer position; used to ignore synthetic mousemoves under a resting pointer. */
+		const lastPointer = { x: null, y: null };
+		/** Controller for the microphone mirrored into ask-user question answer fields. */
+		let questionController = null;
 
 		/**
 		 * One entry point for the keyboard shortcut. A short debounce prevents a
@@ -52,7 +60,15 @@ window.__ModuleLoader__.load({
 			// Let the user's Ctrl/Shift key-ups arrive before WeType is asked for its
 			// chord: WeType reads physical modifier state, so injecting while Ctrl+Shift
 			// are still held turns the chord into Ctrl+Shift+<its key> and it is ignored.
-			setTimeout(() => { void callHost({ op: "trigger" }, 8000); }, 350);
+			setTimeout(() => {
+				// While a question card is open the composer bar (and its mic) is hidden;
+				// the question microphone owns the shortcut then.
+				if (questionController && questionController.isActive()) {
+					void questionController.toggle();
+					return;
+				}
+				void callHost({ op: "trigger" }, 8000);
+			}, 350);
 		}
 
 		async function refreshHostMeta() {
@@ -106,15 +122,17 @@ window.__ModuleLoader__.load({
 			} catch { return null; }
 		}
 
-		/** Keep dictation text landing in the composer even if the button stole focus. */
-		function ensureComposerFocus() {
+		/** Move focus into an editable (Lexical composer or a plain textarea) with the caret at the end. */
+		function focusEditable(editable) {
 			try {
-				const editable = composerEditor();
 				if (!editable) return;
-				const active = document.activeElement;
-				const inside = active && editable.contains && editable.contains(active);
-				if (inside) return;
 				editable.focus({ preventScroll: true });
+				const tag = (editable.tagName || "").toUpperCase();
+				if (tag === "TEXTAREA" || tag === "INPUT") {
+					const length = typeof editable.value === "string" ? editable.value.length : 0;
+					try { editable.setSelectionRange(length, length); } catch { /* some input types */ }
+					return;
+				}
 				const selection = window.getSelection();
 				if (selection) {
 					const range = document.createRange();
@@ -124,6 +142,28 @@ window.__ModuleLoader__.load({
 					selection.addRange(range);
 				}
 			} catch { /* focusing is best effort */ }
+		}
+
+		/** Keep dictation text landing in the composer even if the button stole focus. */
+		function ensureComposerFocus() {
+			focusEditable(composerEditor());
+		}
+
+		/**
+		 * The answer field of an ask-user question card (`[data-question-key] textarea`).
+		 * When a question is pending the normal composer bar is hidden, so this textarea
+		 * is where WeType must type.
+		 */
+		function questionField() {
+			try {
+				const areas = document.querySelectorAll('[data-question-key] textarea');
+				for (const textarea of areas) {
+					if (textarea.disabled) continue;
+					const field = textarea.parentElement;
+					if (field && field.isConnected) return { textarea, field };
+				}
+			} catch { /* no DOM */ }
+			return null;
 		}
 
 		// --- icons -----------------------------------------------------------
@@ -212,9 +252,18 @@ window.__ModuleLoader__.load({
 					".dsh-wetype-pill:hover:not(:disabled){opacity:.88}",
 					".dsh-wetype-pill:disabled{opacity:.45;cursor:default}",
 					`.${HOVER_CLASS}:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#4d6bfe);outline-offset:1px}`,
+					".dsh-wetype-mic{background:transparent;transition:background .15s ease}",
 					`.dsh-wetype-mic:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-solid,rgba(127,127,127,.14))}`,
+					// After a dictation ends the pointer may still rest where the 完成 pill was (the
+					// mic sits in the same corner). Suppress hover tint until the pointer moves.
+					".dsh-wetype-mic.dsh-wetype-cooling:hover:not(:disabled){background:transparent}",
+					".dsh-wetype-mic.dsh-wetype-mic-active:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-solid,rgba(127,127,127,.14));color:var(--dsw-alias-state-success-primary,#12805c)}",
 					`.dsh-wetype-mic:disabled{opacity:.45;cursor:default}`,
 					`.dsh-wetype-mic:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#4d6bfe);outline-offset:1px}`,
+					// Mic inside the ask-user question card's answer field (portal).
+					".dsh-wetype-answer-field{position:relative}",
+					".dsh-wetype-answer-field>:not(.dsh-wetype-answer-mic){padding-right:40px!important}",
+					".dsh-wetype-answer-mic{position:absolute;top:50%;right:5px;transform:translateY(-50%);width:26px;height:26px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;padding:0;margin:0;border:none;cursor:pointer;z-index:5;color:var(--dsw-alias-label-secondary,currentColor)}",
 				].join("\n");
 			} catch { /* styling is best effort */ }
 		}
@@ -236,15 +285,49 @@ window.__ModuleLoader__.load({
 			draftNow.current = input && typeof input.draft === "string" ? input.draft : "";
 			const [phase, setPhase] = useState("idle"); // idle | sending | listening | finishing | error
 			const [message, setMessage] = useState("");
-			const [hover, setHover] = useState(false);
+			// After dictation ends the pointer may still rest where the 完成 pill was —
+			// which is the same corner the mic returns to. Keep the mic untinted until
+			// the pointer actually moves, so it never looks hovered right after a click.
+			const [cooling, setCooling] = useState(false);
+			const coolingRef = useRef(false);
+			const coolOrigin = useRef(null);
+			const warm = useCallback((event) => {
+				if (!coolingRef.current) return;
+				const origin = coolOrigin.current;
+				const x = event && typeof event.clientX === "number" ? event.clientX : null;
+				const y = event && typeof event.clientY === "number" ? event.clientY : null;
+				// Browsers fire a synthetic mousemove when the layout under a stationary
+				// pointer changes (exactly what happens when the row collapses back to
+				// the mic). Only a real move away from where the click happened clears it.
+				if (origin && x !== null && y !== null && Math.abs(x - origin.x) <= 2 && Math.abs(y - origin.y) <= 2) return;
+				coolingRef.current = false;
+				setCooling(false);
+			}, []);
 			const mounted = useRef(true);
 			const pollTimer = useRef(undefined);
 			const autoSendTimer = useRef(undefined);
 			const startDraft = useRef("");
+			const finishRequested = useRef(false);
 			const phaseRef = useRef("idle");
 			phaseRef.current = phase;
+			const prevPhase = useRef("idle");
 
 			const expanded = phase === "listening" || phase === "finishing";
+
+			// Returning from the expanded row to the idle mic: suppress the hover tint
+			// until the pointer moves (see `warm`).
+			useEffect(() => {
+				const prev = prevPhase.current;
+				prevPhase.current = phase;
+				if (phase === "idle" && (prev === "listening" || prev === "finishing")) {
+					coolingRef.current = true;
+					coolOrigin.current = lastPointer.x === null ? null : { x: lastPointer.x, y: lastPointer.y };
+					setCooling(true);
+				} else if (phase !== "idle" && coolingRef.current) {
+					coolingRef.current = false;
+					setCooling(false);
+				}
+			}, [phase]);
 
 			const clearAutoSend = useCallback(() => {
 				if (autoSendTimer.current) clearTimeout(autoSendTimer.current);
@@ -252,13 +335,14 @@ window.__ModuleLoader__.load({
 			}, []);
 
 			/**
-			 * When "auto send" is enabled in the config page, submit the draft if the
-			 * dictation changed it. Runs after the voice window has closed (either the
-			 * user clicked finish, or WeType ended on silence). Never runs by default.
+			 * Submit the composer draft after a dictation that added text, but ONLY
+			 * when the user explicitly asked for it by clicking DSH's own 完成 button
+			 * (`explicit`). WeType's own 完成 button, its silence auto-finish, and
+			 * closing its window never send — text stays in the draft for review.
 			 */
-			const maybeAutoSend = useCallback((wasListening) => {
+			const maybeAutoSend = useCallback((explicit) => {
 				clearAutoSend();
-				if (!wasListening || hostMeta.autoSend !== true) return;
+				if (explicit !== true || hostMeta.autoSend !== true) return;
 				if (!inputActions || typeof inputActions.submit !== "function") {
 					setPhase("error");
 					setMessage("已开启自动发送，但当前页面拿不到输入框的提交接口，文字已留在草稿里，请手动发送");
@@ -306,7 +390,7 @@ window.__ModuleLoader__.load({
 			}, []);
 
 			// WeType finishes on its own after a pause; when its window disappears
-			// we fall back to idle (and auto-send if enabled). Poll while listening.
+			// we fall back to idle. This is NOT an explicit DSH "done" — never auto-send.
 			const watch = useCallback((attempt) => {
 				if (pollTimer.current) clearTimeout(pollTimer.current);
 				pollTimer.current = setTimeout(async () => {
@@ -325,9 +409,8 @@ window.__ModuleLoader__.load({
 					stopPolling();
 					setPhase("idle");
 					setMessage("");
-					maybeAutoSend(true);
 				}, attempt === 0 ? 400 : 800);
-			}, [stopPolling, maybeAutoSend]);
+			}, [stopPolling]);
 
 			useEffect(() => () => stopPolling(), [stopPolling]);
 
@@ -344,7 +427,12 @@ window.__ModuleLoader__.load({
 				return () => clearTimeout(timer);
 			}, [phase]);
 
-			const trigger = useCallback(async () => {
+			/**
+			 * @param {"toggle"|"done"|"stop"} intent  "done" = the user clicked DSH's own
+			 *   完成 button; only that path may auto-send. "toggle" = mic click or
+			 *   shortcut; "stop" = the small stop square, ends without sending.
+			 */
+			const trigger = useCallback(async (intent) => {
 				if (locked) return;
 				if (phaseRef.current === "sending") return;
 				// A click during the short auto-send delay cancels the send.
@@ -354,9 +442,9 @@ window.__ModuleLoader__.load({
 					setMessage("");
 					return;
 				}
-				setHover(true);
-				ensureComposerFocus();
 				const wasListening = phaseRef.current === "listening";
+				finishRequested.current = wasListening && intent === "done";
+				ensureComposerFocus();
 				if (wasListening) setPhase("finishing");
 				else setPhase("sending");
 				setMessage("");
@@ -367,15 +455,17 @@ window.__ModuleLoader__.load({
 					if (listening) {
 						startDraft.current = draftNow.current || "";
 						setPhase("listening");
-						setMessage(hostMeta.autoSend === true ? "微信输入法正在听，说完点一下结束（将自动发送）" : "微信输入法正在听，说完点一下结束");
+						setMessage(hostMeta.autoSend === true ? "微信输入法正在听，说完点一下结束（点「完成」将自动发送）" : "微信输入法正在听，说完点一下结束");
 						watch(0);
 						return;
 					}
 					stopPolling();
 					if (wasListening) {
+						const explicit = finishRequested.current;
+						finishRequested.current = false;
 						setPhase("idle");
 						setMessage("");
-						maybeAutoSend(true);
+						maybeAutoSend(explicit);
 						return;
 					}
 					setPhase("error");
@@ -410,11 +500,11 @@ window.__ModuleLoader__.load({
 						type: "button",
 						className: ROUND_CLASS + " " + HOVER_CLASS,
 						"aria-label": listening ? "结束微信输入法语音输入" : "正在结束…",
-						title: listening ? "结束听写" : "正在结束…",
+						title: listening ? "结束听写（不自动发送）" : "正在结束…",
 						"data-wetype-control": "stop",
 						disabled: !listening,
 						onMouseDown: (event) => { event.preventDefault(); },
-						onClick: trigger,
+						onClick: () => { void trigger("stop"); },
 						style: { width: 32, height: 32 },
 					}, phase === "finishing" ? h(Spinner, { size: 14 }) : h(StopIcon, { size: 14 })),
 					h("span", {
@@ -432,11 +522,11 @@ window.__ModuleLoader__.load({
 						type: "button",
 						className: "dsh-wetype-pill " + HOVER_CLASS,
 						"aria-label": "完成听写",
-						title: "完成听写",
+						title: hostMeta.autoSend === true ? "完成听写并自动发送" : "完成听写（文字留在草稿）",
 						"data-wetype-control": "done",
 						disabled: !listening,
 						onMouseDown: (event) => { event.preventDefault(); },
-						onClick: trigger,
+						onClick: () => { void trigger("done"); },
 					}, phase === "finishing" ? h(Spinner, { size: 12 }) : "完成"),
 				]);
 			}
@@ -445,16 +535,17 @@ window.__ModuleLoader__.load({
 			const style = {
 				display: "inline-flex", alignItems: "center", justifyContent: "center",
 				width: 28, height: 28, padding: 0, margin: 0, border: "none", borderRadius: 8,
-				background: hover && !locked ? TOKEN.hover : "transparent",
 				color, opacity: locked ? 0.45 : 1, cursor: locked ? "default" : "pointer",
-				transition: "background .15s ease", WebkitAppearance: "none",
+				WebkitAppearance: "none",
 			};
+			const micClass = "dsh-wetype-mic " + HOVER_CLASS
+				+ (cooling ? " dsh-wetype-cooling" : "")
+				+ (phase === "listening" ? " dsh-wetype-mic-active" : "");
 
 			return h("span", {
 				style: { display: "inline-flex", alignItems: "center", position: "relative" },
 				title,
-				onMouseEnter: () => setHover(true),
-				onMouseLeave: () => setHover(false),
+				onMouseMove: warm,
 			}, [
 				phase === "error" && message ? h("div", {
 					key: "toast",
@@ -470,22 +561,218 @@ window.__ModuleLoader__.load({
 				h("button", {
 					key: "mic",
 					type: "button",
-					className: "dsh-wetype-mic " + HOVER_CLASS,
+					className: micClass,
 					"aria-label": title,
 					"data-wetype-voice": phase,
 					disabled: locked || phase === "sending",
 					style,
-					onMouseDown: (event) => {
-						event.preventDefault();
-						setHover(true);
-					},
-					onClick: trigger,
+					onMouseDown: (event) => { event.preventDefault(); },
+					onClick: () => { void trigger("toggle"); },
 					onContextMenu: (event) => {
 						event.preventDefault();
 						try { openPluginConfig(); } catch { /* navigation is optional */ }
 					},
 				}, phase === "sending" ? h(Spinner, { size: 15 }) : h(MicIcon, { size: 18 })),
 			]);
+		}
+
+		/**
+		 * Microphone for the ask-user question card's answer field ("其他" / free-text
+		 * answer). While a question is pending the normal composer bar is replaced by
+		 * the question card, so our composer mic is hidden; this component portals a
+		 * small mic into the card's textarea. It never auto-sends — the question's own
+		 * 提交/下一步 button decides what happens with the answer.
+		 */
+		function QuestionVoiceMic() {
+			const [target, setTarget] = useState(null);
+			const [phase, setPhase] = useState("idle"); // idle | sending | listening | finishing | error
+			const [message, setMessage] = useState("");
+			const [toastPos, setToastPos] = useState(null);
+			const targetRef = useRef(null);
+			const phaseRef = useRef("idle");
+			phaseRef.current = phase;
+			const mounted = useRef(true);
+			const pollTimer = useRef(undefined);
+			const buttonRef = useRef(null);
+			const toggleRef = useRef(undefined);
+
+			// Track the current question answer textarea; attach a marker class so CSS
+			// reserves room for the mic and positions it inside the field.
+			useEffect(() => {
+				let active = true;
+				let scheduled = undefined;
+				const sync = () => {
+					if (!active) return;
+					const found = questionField();
+					const prev = targetRef.current;
+					if (prev && prev.textarea === (found && found.textarea)) return;
+					if (prev && prev.field) { try { prev.field.classList.remove("dsh-wetype-answer-field"); } catch { /* gone */ } }
+					if (found && found.field) { try { found.field.classList.add("dsh-wetype-answer-field"); } catch { /* gone */ } }
+					targetRef.current = found;
+					setTarget(found);
+				};
+				// DOM mutations can be frequent (streaming text); coalesce them.
+				const schedule = () => {
+					if (scheduled !== undefined) return;
+					scheduled = setTimeout(() => { scheduled = undefined; sync(); }, 120);
+				};
+				sync();
+				let observer;
+				try {
+					observer = new MutationObserver(schedule);
+					observer.observe(document.body, { childList: true, subtree: true });
+				} catch { /* no observer: interval still covers it */ }
+				const interval = setInterval(sync, 700);
+				return () => {
+					active = false;
+					if (scheduled !== undefined) clearTimeout(scheduled);
+					try { if (observer) observer.disconnect(); } catch { /* ignore */ }
+					clearInterval(interval);
+					const prev = targetRef.current;
+					if (prev && prev.field) { try { prev.field.classList.remove("dsh-wetype-answer-field"); } catch { /* ignore */ } }
+					targetRef.current = null;
+				};
+			}, []);
+
+			useEffect(() => {
+				mounted.current = true;
+				return () => {
+					mounted.current = false;
+					if (pollTimer.current) clearTimeout(pollTimer.current);
+				};
+			}, []);
+
+			const stopPolling = useCallback(() => {
+				if (pollTimer.current) clearTimeout(pollTimer.current);
+				pollTimer.current = undefined;
+			}, []);
+
+			const watch = useCallback((attempt) => {
+				if (pollTimer.current) clearTimeout(pollTimer.current);
+				pollTimer.current = setTimeout(async () => {
+					if (!mounted.current) return;
+					if (phaseRef.current !== "listening") return;
+					const state = await callHost({ op: "state" }, 4000);
+					if (!mounted.current) return;
+					if (state && state.ok && state.listening) {
+						if (attempt < 600) watch(attempt + 1);
+						return;
+					}
+					if (attempt < 2) {
+						watch(attempt + 1);
+						return;
+					}
+					stopPolling();
+					setPhase("idle");
+					setMessage("");
+				}, attempt === 0 ? 400 : 800);
+			}, [stopPolling]);
+
+			const toggle = useCallback(async () => {
+				const found = targetRef.current;
+				if (!found) return;
+				if (phaseRef.current === "sending") return;
+				if (phaseRef.current === "finishing") {
+					stopPolling();
+					setPhase("idle");
+					setMessage("");
+					return;
+				}
+				const wasListening = phaseRef.current === "listening";
+				if (wasListening) setPhase("finishing");
+				else setPhase("sending");
+				setMessage("");
+				setToastPos(null);
+				// WeType types into the focused control: put the caret in the question textarea.
+				focusEditable(found.textarea);
+				const result = await callHost({ op: "trigger" }, 8000);
+				if (!mounted.current) return;
+				if (result && result.ok) {
+					if (result.listening === true) {
+						setPhase("listening");
+						watch(0);
+						return;
+					}
+					stopPolling();
+					if (wasListening) {
+						setPhase("idle");
+						setMessage("");
+						return;
+					}
+					setPhase("error");
+					setMessage("已按快捷键，但没有看到微信输入法「语音输入」窗口：请到 微信输入法 → 设置 → 快捷键 → 语音输入 核对绑定，或到插件配置页点「自动探测」");
+					return;
+				}
+				setPhase("error");
+				if (result && result.code === "SKIP") setMessage("前台不是 DSH 窗口，没有发送快捷键：把 DSH 切到前台再点");
+				else setMessage(`微信输入法语音输入未触发：${(result && (result.detail || result.error)) || "未知原因"}`);
+			}, [stopPolling, watch]);
+
+			toggleRef.current = toggle;
+
+			// Expose the controller to the global shortcut (Ctrl+Shift+D) while mounted.
+			useEffect(() => {
+				const controller = {
+					isActive: () => targetRef.current !== null,
+					toggle: () => { if (toggleRef.current) void toggleRef.current(); },
+				};
+				questionController = controller;
+				return () => { if (questionController === controller) questionController = null; };
+			}, []);
+
+			// Error: show a floating bubble near the mic for a few seconds, then recover.
+			useEffect(() => {
+				if (phase !== "error") return undefined;
+				try {
+					const rect = buttonRef.current && buttonRef.current.getBoundingClientRect
+						? buttonRef.current.getBoundingClientRect() : null;
+					if (rect) {
+						const width = 320;
+						const left = Math.max(8, Math.min(rect.right - width, (window.innerWidth || 1024) - width - 8));
+						setToastPos({ left, top: Math.min(rect.bottom + 8, (window.innerHeight || 768) - 110) });
+					}
+				} catch { /* position is best effort */ }
+				const timer = setTimeout(() => {
+					if (mounted.current) { setPhase("idle"); setMessage(""); setToastPos(null); }
+				}, 6000);
+				return () => clearTimeout(timer);
+			}, [phase]);
+
+			if (!target || !createPortal) return null;
+
+			const listening = phase === "listening";
+			const title = listening ? "微信输入法正在听（点击结束）"
+				: phase === "sending" ? "正在唤起微信输入法…"
+					: phase === "finishing" ? "正在结束听写…"
+						: phase === "error" ? message
+							: "语音输入（微信输入法）";
+			const button = h("button", {
+				key: "answer-mic",
+				ref: buttonRef,
+				type: "button",
+				className: "dsh-wetype-answer-mic dsh-wetype-mic" + (listening ? " dsh-wetype-mic-active" : ""),
+				"aria-label": title,
+				title,
+				"data-wetype-question-mic": phase,
+				disabled: phase === "sending",
+				style: { color: phase === "error" ? TOKEN.error : undefined },
+				onMouseDown: (event) => { event.preventDefault(); },
+				onClick: (event) => { event.preventDefault(); event.stopPropagation(); void toggle(); },
+				onContextMenu: (event) => { event.preventDefault(); try { openPluginConfig(); } catch { /* optional */ } },
+			}, phase === "sending" ? h(Spinner, { size: 14 }) : h(MicIcon, { size: 16 }));
+
+			const toast = phase === "error" && message ? createPortal(h("div", {
+				key: "answer-toast",
+				role: "alert",
+				style: {
+					position: "fixed", left: (toastPos ? toastPos.left : 16) + "px", top: (toastPos ? toastPos.top : 16) + "px",
+					zIndex: 9999, maxWidth: 320, width: "max-content", padding: "8px 10px", borderRadius: 10,
+					background: "#2a2a2b", color: TOKEN.text, fontSize: 12, lineHeight: 1.5,
+					border: "1px solid " + TOKEN.strongBorder, boxShadow: "0 6px 20px rgba(0,0,0,.28)",
+				},
+			}, message), document.body) : null;
+
+			return h(Fragment, null, createPortal(button, target.field), toast);
 		}
 
 		// ---------------------------------------------------------------------
@@ -786,7 +1073,7 @@ window.__ModuleLoader__.load({
 					}),
 					h("div", { key: "txt", style: { display: "flex", flexDirection: "column", gap: 2 } }, [
 						h("label", { key: "l", htmlFor: "dsh-wetype-auto-send", style: { fontSize: 13, color: TOKEN.text, cursor: "pointer" } }, "说完自动发送（默认关）"),
-						h("span", { key: "h", style: HINT_STYLE }, "开启后，听写结束且草稿比开始前多了文字时自动提交发送；默认关，文字只留在草稿里由你自己发。"),
+						h("span", { key: "h", style: HINT_STYLE }, "开启后，只有点 DSH 听写状态行上的「完成」按钮、且草稿比开始前多了文字时才会自动提交发送；点微信输入法自己的「完成」、静音自动收尾或再点麦克风结束，都只把文字留在草稿里，不会发送。"),
 					]),
 				]),
 
@@ -797,7 +1084,7 @@ window.__ModuleLoader__.load({
 						key: "delay", style: { ...INPUT_STYLE, maxWidth: 120 }, type: "number", min: 0, max: 3000,
 						value: draft.autoSendDelayMs, onChange: onChange("autoSendDelayMs"), "aria-label": "自动发送延迟",
 					}),
-					"结束后等这么久再发送（0–3000，默认 600）；期间点麦克风可取消本次发送。",
+					"结束后等这么久再发送（0–3000，默认 600）；期间点麦克风可取消本次发送。只有点 DSH 的「完成」按钮才会触发自动发送。",
 				) : null,
 
 				h("div", { key: "shortcut-hint", style: { ...HINT_STYLE, marginBottom: 12 } }, hostMeta.shortcut === "registered"
@@ -879,6 +1166,19 @@ window.__ModuleLoader__.load({
 			// Optional shortcut; registered through ctx.effect so it is disposed with the plugin.
 			if (typeof ctx.effect === "function") {
 				try { ctx.effect(() => registerDictateShortcut(ctx)); } catch { /* optional */ }
+				// Remember where the pointer really is, so a synthetic mousemove fired
+				// when the capture row collapses does not count as "user moved the mouse".
+				try {
+					ctx.effect(() => {
+						const track = (event) => { lastPointer.x = event.clientX; lastPointer.y = event.clientY; };
+						window.addEventListener("mousemove", track, { capture: true, passive: true });
+						window.addEventListener("pointermove", track, { capture: true, passive: true });
+						return () => {
+							window.removeEventListener("mousemove", track, { capture: true });
+							window.removeEventListener("pointermove", track, { capture: true });
+						};
+					});
+				} catch { /* optional */ }
 				// DOM fallback: also works when the native shortcut service is
 				// unavailable, refused the default, or a synthetic key press is
 				// delivered only to the page. Debounced against the native path.
@@ -909,14 +1209,23 @@ window.__ModuleLoader__.load({
 			} catch (error) {
 				console.warn("[wetype-voice] config page registration skipped:", error);
 			}
+			// Ask-user question cards replace the composer bar, hiding our mic. This
+			// always-mounted overlay portals a microphone into the card's answer field.
+			try {
+				ctx.slots.inject(OVERLAY_SLOT, () => ctx.slots.register({ name: OVERLAY_SLOT, id: "wetype-voice-question", order: 50 }, QuestionVoiceMic));
+			} catch (error) {
+				console.warn("[wetype-voice] question mic registration skipped:", error);
+			}
 		}
 
 		exports.name = name;
 		exports.inject = inject;
 		exports.SLOT = SLOT;
+		exports.OVERLAY_SLOT = OVERLAY_SLOT;
 		exports.CONFIG_SLOT = CONFIG_SLOT;
 		exports.CONFIG_KEY = CONFIG_KEY;
 		exports.WeTypeVoiceButton = WeTypeVoiceButton;
+		exports.QuestionVoiceMic = QuestionVoiceMic;
 		exports.WeTypeConfigForm = WeTypeConfigForm;
 		exports.ENDPOINT = ENDPOINT;
 		exports.apply = apply;

@@ -131,3 +131,28 @@
 - **安装通道 = GitHub**：`dsh plugin add github:luoshuizhiwei/dsh-wetype-voice`，或 Releases 里的 `dsh-wetype-voice-0.2.0.tgz`（由 CI 在推 `v*` 标签时 `npm pack` 产出）。
 - **npm 未发布**：本机 npm 令牌是只授权给 `@luoshuizhiwei/dsh-desktop-restart` 的 package-scoped token（`bypass_2fa=false`），对未发布的新包 `npm publish` 返回 404，`npm trust github` 返回 E403 要求 2FA；浏览器 `npm login --auth-type=web` 后弹出 Windows 安全中心通行密钥二维码，无法由代理完成。用户决定走 GitHub 通道。以后要上 npm：在浏览器完成一次 `npm login`（或新建可发布的 token）→ 手动 `npm publish --access public` 首发 → `npm trust github @luoshuizhiwei/dsh-wetype-voice --file ci.yml --repo luoshuizhiwei/dsh-wetype-voice --allow-publish` → 之后推 `v*` 标签即可由 CI 的 OIDC 发布（当前 CI 已不含 npm 发布步骤，需要时再恢复）。
 - 未随仓库公开：`evidence/`（整屏截图与日志，留在本机）；截图已裁剪到只剩 DSH 窗口内容。
+
+---
+
+## 6. 0.2.1（2026-12-19 17:00–19:05）：按用户反馈的三处修复
+
+用户反馈三点：
+
+1. **自动发送应按来源区分**：点 DSH 听写状态行上的「完成」按钮 → 开启自动发送时发送；点微信输入法自己的「完成」按钮 → 不发送。旧实现里所有结束路径（点 DSH 完成、点停止方块、再点麦克风、静音自动收尾）都会触发自动发送。
+   - 修复：`WeTypeVoiceButton` 的 `trigger(intent)` 区分 `done`（DSH 的「完成」pill）/ `stop`（左侧停止方块）/ `toggle`（麦克风或快捷键）；只有 `done` 会调用 `maybeAutoSend(true)`。微信输入法静音自动收尾（`watch` 轮询到语音窗消失）不再调用自动发送。`stop` 的 title 写明「结束听写（不自动发送）」。配置页文案与中英文 README 同步更新。
+2. **选择题「其他」自由输入时没有语音**：模型通过 ask-user 工具提问时，`conversation.composer` chain 槽位被提问卡片（`QuestionComposer`）接管，输入框工具栏（含麦克风）被整块替换隐藏。
+   - 修复：新增 `QuestionVoiceMic` 组件，注册到常驻的 `shell.overlay` 槽位；用 `MutationObserver` + 700ms 轮询查找 `[data-question-key] textarea`（提问卡片的回答输入框），找到后给它外层字段加 `dsh-wetype-answer-field` 类（CSS 预留右侧 40px、相对定位），并通过 `react-dom.createPortal` 把 26px 小麦克风按钮挂进该字段。点击时 `focusEditable(textarea)` 把焦点与光标放到回答框末尾，再走 Host `trigger` 开关听写；听写中按钮变绿显示激活态，再点结束。**不自动发送答案**——仍由提问卡片自己的提交/下一步按钮决定。Ctrl+Shift+D 快捷键在提问界面优先转给提问麦克风（`questionController.isActive()`）。错误用 `position:fixed` 气泡显示在按钮下方 6 秒。
+   - `react-dom` 是 DSH 客户端模块表提供的标准模块（`@deepseek-ai/dsh-client-ui-react` 的 `provides` 含 `react-dom`），与 `react` 一样直接 `require("react-dom")`；`createPortal` 缺失时组件静默返回 null，不影响其它功能。
+3. **点完成后麦克风按钮残留悬停底色**：旧实现用 `hover` 状态在 `onMouseEnter` 时设置、`onMouseMove` 不重置；点「完成」时指针停在原位（收起后正好落在麦克风区域），React 状态仍是 `hover=true`，于是麦克风保留了一层和悬停相同的背景填充。
+   - 修复：去掉 JS 的 `hover` 状态，改为纯 CSS `:hover`；回到 idle 时给麦克风加 `dsh-wetype-cooling` 类，CSS `.dsh-wetype-mic.dsh-wetype-cooling:hover:not(:disabled){background:transparent}` 压制悬停底色；全局 `mousemove`/`pointermove` 记录真实指针位置，组件 `onMouseMove` 只有在指针**真的移动了**（与点击时位置相差 >2px）才移除 cooling——浏览器在布局变化（行收起）时会在指针不动的情况下补发一次 mousemove，这样不会误清。内联样式不再写 background。
+
+### 测试
+
+- `tests/button-autosend.mjs` 重写为 10 个用例：自动发送关永不提交；开 + DSH「完成」提交一次；开 + 停止方块（微信输入法自己完成）不提交；开 + 再点麦克风不提交；开 + 静音自动收尾不提交；开 + DSH「完成」但草稿未变不提交；延迟内点击取消；完成后麦克风带 cooling 类且同位置 mousemove 不解除、真实移动后解除；SKIP 错误气泡；配置页渲染。
+- 新增 `tests/question-mic.mjs`：用 mock DOM 驱动真实 `QuestionVoiceMic`：找到回答 textarea → 加类 → portal 进字段 → 点击后 textarea 获焦、触发 WeType、进入 listening → 再点停止、不调用 submit。
+- `tests/client-load.mjs`：`react-dom` stub、`OVERLAY_SLOT` 常量、三个槽位注册（activity / row.config / shell.overlay）。
+- 四套测试在系统 Node v24 全部通过（`evidence/round4-*.txt`）。
+
+### 未实机验证
+
+- 本轮改动后桌面被其它应用占用，未再对实时界面做鼠标实测（点击/选择题/悬停底色）；自动发送按来源分流、提问麦克风、cooling 类均由组件测试用真实 `client.js` 代码路径覆盖。实机验证可在 DSH 里打开一个带选项的提问复测。

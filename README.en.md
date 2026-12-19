@@ -28,11 +28,15 @@ DSH's built-in voice input uses a local SenseVoice model that has to be download
 4. Still no voice window: check WeType → 设置 → 语音输入 that voice input is enabled, and 设置 → 快捷键 → 语音输入 for the binding.
 5. Don't click "完成" repeatedly while dictating: once the finish request is sent the button turns grey and spins; wait for the mic icon to come back.
 
+### When the model asks you to choose (the \Other\ free-text answer)
+
+When a question card replaces the composer bar, the normal microphone is hidden. The plugin portals a small microphone into the right side of the card's answer textarea: click it to dictate into that field with WeType; finish by clicking DSH's 完成 or the small mic (it **never auto-sends the answer** — the card's own Submit / Next button decides). Ctrl+Shift+D works here too.
+
 ### Other shortcuts
 
 - **Right-click the microphone**: opens this plugin's page in the plugin manager directly.
 - **Ctrl+Shift+D** (while a DSH window is in front): start / stop dictation, same as clicking the mic. Registered through DSH's official shortcuts service, so it shows up in DSH Settings → Shortcuts and can be rebound; if the service is missing or the default conflicts, a page-level key listener takes over, and failing that the mic button alone still works.
-- **Auto-send after dictation** (off by default): enable it on the config page and save. When on, after dictation ends and the draft has more text than before, the plugin waits a moment (600 ms by default, 0–3000 adjustable) and submits; an unchanged draft is never sent; clicking the microphone during the delay cancels that send.
+- **Auto-send after dictation** (off by default): enable it on the config page and save. When on, **only clicking DSH's own 完成 button** on the dictation row, and only if the draft gained text, waits a moment (600 ms by default, 0–3000 adjustable) and submits; **WeType's own 完成, its silence auto-finish, and clicking the microphone again never send** — the text stays in the draft. An unchanged draft is never sent; clicking the microphone during the delay cancels that send.
 - **WeType upgrade notice**: the plugin remembers the last WeType version and binding that worked. After WeType auto-updates, a yellow banner on the config page asks you to check the shortcut or run "自动探测"; saving or a successful detect clears it.
 
 ## Installation
@@ -71,7 +75,7 @@ Settings live in `$DSH_HOME/wetype-voice.json` (default `~/.dsh/wetype-voice.jso
 - **SKIP / foreground is not DSH**: bring DSH to the front and click again; or set `guard` to `list` and add the process name (e.g. your browser when using DSH Web).
 - **unknown key**: check the `hotkey` spelling; supported names are in `lib/injector.ps1` (`ScanCodes` / `Modifiers`).
 - **Words don't appear**: make sure the DSH composer has focus; the plugin only opens WeType's voice window — WeType inserts the text.
-- **Auto-send did not fire**: make sure "说完自动发送" is ticked and saved, that the draft actually gained text, and that you did not click the mic during the delay (which cancels the send).
+- **Auto-send did not fire**: make sure "说完自动发送" is ticked and saved, that you clicked **DSH's own 完成 button** on the dictation row (WeType's 完成, silence auto-finish and clicking the mic again never send), that the draft actually gained text, and that you did not click the mic during the delay (which cancels the send).
 - **Ctrl+Shift+D does nothing**: make sure a DSH window is in front; check DSH Settings → Shortcuts that "微信输入法语音输入（开始/结束）" was not rebound or conflicting. A system-wide hotkey (DSH in the background) is not implemented.
 
 ## Known limitations
@@ -108,6 +112,7 @@ Based on ideas and code from [shimiei/dsh-wetype-voice](https://github.com/shimi
 - After triggering, polls for WeType's voice window and reports an error instead of pretending to listen.
 - UI rewritten in the official voice-input style (28×28 outline mic, expanded capture row hiding the normal controls, `--dsw-alias-*` theme tokens).
 - 0.2.0 additions: right-click → plugin page, Ctrl+Shift+D shortcut, auto-send (off by default), WeType upgrade notice, error toast.
+- 0.2.1: auto-send only fires on DSH's own 完成 button (WeType's 完成 / silence finish / mic toggle never send); a microphone is added to the answer textarea of ask-user question cards (the "Other" free-text answer); the mic no longer keeps a hover tint after finishing.
 - Package name and client module id changed to `@luoshuizhiwei/dsh-wetype-voice`; the config page uses a package-scoped key.
 
 Upstream copyright and license are retained in `LICENSE` and `NOTICE.md`. Not an official Tencent/WeChat or DeepSeek project.

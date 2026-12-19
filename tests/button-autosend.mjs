@@ -1,6 +1,7 @@
 // Drive the real client component (client.js) with a tiny hooks runtime and a
-// mocked host: verify the opt-in auto-send path, its cancel-on-click rule, and
-// the error toast. No real messages are sent and no browser is involved.
+// mocked host: verify auto-send only fires for DSH's own 完成 button, the
+// cancel-on-click rule, the error toast, and the hover-tint cooling class.
+// No real messages are sent and no browser is involved.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
@@ -39,6 +40,7 @@ function createRuntime() {
     effects.length = hooks.length // allow effect slots for new hooks next render
   }
   const react = {
+    Fragment: Symbol('Fragment'),
     createElement: (type, p, ...children) => ({ type, props: p || {}, children: children.flat() }),
     useState(init) {
       const i = idx++
@@ -82,8 +84,14 @@ const document = {
 }
 let hostReply = null
 const hostCalls = []
+const windowListeners = new Map()
 const sandbox = {
-  window: { __ModuleLoader__: { load(d) { definition = d } } },
+  window: {
+    __ModuleLoader__: { load(d) { definition = d } },
+    innerWidth: 1280, innerHeight: 800,
+    addEventListener(type, fn) { if (!windowListeners.has(type)) windowListeners.set(type, []); windowListeners.get(type).push(fn) },
+    removeEventListener(type, fn) { const list = windowListeners.get(type); if (list) { const i = list.indexOf(fn); if (i >= 0) list.splice(i, 1) } },
+  },
   document, console, setTimeout, clearTimeout, AbortController, URL,
   fetch: async (url, init) => {
     const body = JSON.parse(init.body)
@@ -98,6 +106,7 @@ let active = runtime
 // The component factory captures one react object; forward to whichever runtime
 // is currently mounted so each test case starts from clean hook state.
 const reactProxy = {
+  Fragment: Symbol('Fragment'),
   createElement: (...a) => active.react.createElement(...a),
   useState: (...a) => active.react.useState(...a),
   useRef: (...a) => active.react.useRef(...a),
@@ -105,8 +114,10 @@ const reactProxy = {
   useEffect: (...a) => active.react.useEffect(...a),
   useLayoutEffect: (...a) => active.react.useLayoutEffect(...a),
 }
+const reactDomStub = { createPortal: (node) => node }
 const exports = definition.factory((name) => {
   if (name === 'react') return reactProxy
+  if (name === 'react-dom') return reactDomStub
   throw new Error(`unexpected require: ${name}`)
 })
 
@@ -114,6 +125,8 @@ const status = (over = {}) => ({
   ok: true, op: 'status', hotkey: 'ctrl+win', injectMode: 'scan', guard: 'auto', allowProcesses: [], leadMs: 60,
   autoSend: true, autoSendDelayMs: 40, weType: { installed: true, version: '3.0.4.27' }, verified: null, versionChanged: false, ...over,
 })
+
+const controls = (runtime, name) => findAll(runtime.tree, (n) => n.type === 'button' && n.props && n.props['data-wetype-control'] === name)
 
 async function mountButton({ autoSend = true, triggerReplies, stateReplies = [{ ok: true, op: 'state', listening: false }] }) {
   runtime = createRuntime()
@@ -136,7 +149,8 @@ async function mountButton({ autoSend = true, triggerReplies, stateReplies = [{ 
   }
   runtime.mount(exports.WeTypeVoiceButton, props)
   // apply() is what loads hostMeta (autoSend / delay) in the real plugin.
-  exports.apply({ slots: { inject(name, fn) { fn() }, register() { return () => {} } } })
+  exports.apply({ slots: { inject(name, fn) { fn() }, register() { return () => {} } }, effect(fn) { return fn() }, get(service) { return service === 'shortcuts' ? { register() { return () => {} } } : undefined } })
+  for (const fn of windowListeners.get('mousemove') || []) fn({ clientX: 100, clientY: 100 })
   await sleep(30)
   runtime.rerender()
   await sleep(20)
@@ -148,76 +162,107 @@ async function mountButton({ autoSend = true, triggerReplies, stateReplies = [{ 
       assert.ok(btn.length >= 1, 'button exists')
       btn[0].props.onClick({ preventDefault() {} })
     },
+    done() {
+      const btn = controls(runtime, 'done')[0]
+      assert.ok(btn, 'done control rendered while listening')
+      return btn.props.onClick({ preventDefault() {} })
+    },
+    stop() {
+      const btn = controls(runtime, 'stop')[0]
+      assert.ok(btn, 'stop control rendered while listening')
+      return btn.props.onClick({ preventDefault() {} })
+    },
     text() { return textOf(runtime.tree) },
   }
 }
 
-// 1. auto-send OFF (default): no submit even when the draft changed.
+const listenOnce = [{ ok: true, listening: true, wasListening: false }, { ok: true, listening: false, wasListening: true }]
+
+// 1. auto-send OFF (default): no submit even when the draft changed and DSH 完成 was clicked.
 {
-  const t = await mountButton({ autoSend: false, triggerReplies: [{ ok: true, listening: true, wasListening: false }, { ok: true, listening: false, wasListening: true }] })
+  const t = await mountButton({ autoSend: false, triggerReplies: listenOnce })
   t.click()
   await sleep(120)
   t.setDraft('你好世界')
   assert.equal(t.submit.calls, 0)
-  // finish by clicking the stop control (expanded row)
-  const stop = findAll(t.runtime.tree, (n) => n.type === 'button' && n.props && n.props['data-wetype-control'] === 'stop')[0]
-  assert.ok(stop, 'stop control rendered while listening')
-  stop.props.onClick({ preventDefault() {} })
+  t.done()
   await sleep(400)
   assert.equal(t.submit.calls, 0, 'auto-send off must never submit')
   console.log('ok auto-send OFF never submits')
   t.runtime.dispose()
 }
 
-// 2. auto-send ON: dictation adds text -> submit once after the delay.
+// 2. auto-send ON + DSH 完成 button -> submit once after the delay.
 {
-  const t = await mountButton({ autoSend: true, triggerReplies: [{ ok: true, listening: true, wasListening: false }, { ok: true, listening: false, wasListening: true }] })
+  const t = await mountButton({ autoSend: true, triggerReplies: listenOnce })
   t.click()
   await sleep(120)
   assert.match(t.text(), /正在听/)
   t.setDraft('这是语音识别出来的测试文字')
-  const stop = findAll(t.runtime.tree, (n) => n.type === 'button' && n.props && n.props['data-wetype-control'] === 'stop')[0]
-  stop.props.onClick({ preventDefault() {} })
+  t.done()
   await sleep(400)
-  assert.equal(t.submit.calls, 1, 'submits once after dictation')
-  console.log('ok auto-send ON submits once')
+  assert.equal(t.submit.calls, 1, 'submits once after DSH done')
+  console.log('ok auto-send ON + DSH 完成 submits once')
   t.runtime.dispose()
 }
 
-// 3. auto-send ON but draft unchanged -> no submit.
+// 3. auto-send ON + WeType's own finish (stop control) -> NO submit.
 {
-  const t = await mountButton({ autoSend: true, triggerReplies: [{ ok: true, listening: true, wasListening: false }, { ok: true, listening: false, wasListening: true }] })
+  const t = await mountButton({ autoSend: true, triggerReplies: listenOnce })
   t.click()
   await sleep(120)
-  const stop = findAll(t.runtime.tree, (n) => n.type === 'button' && n.props && n.props['data-wetype-control'] === 'stop')[0]
-  stop.props.onClick({ preventDefault() {} })
+  t.setDraft('微信输入法自己完成的文字')
+  t.stop()
+  await sleep(400)
+  assert.equal(t.submit.calls, 0, 'WeType finish must not auto-send')
+  console.log('ok auto-send ON + WeType finish does not submit')
+  t.runtime.dispose()
+}
+
+// 4. auto-send ON + mic toggle to end -> NO submit.
+{
+  const t = await mountButton({ autoSend: true, triggerReplies: listenOnce })
+  t.click()
+  await sleep(120)
+  t.setDraft('再点麦克风结束的文字')
+  t.click() // mic toggle while listening ends without explicit done
+  await sleep(400)
+  assert.equal(t.submit.calls, 0, 'mic toggle must not auto-send')
+  console.log('ok auto-send ON + mic toggle does not submit')
+  t.runtime.dispose()
+}
+
+// 5. auto-send ON + silence timeout (voice window closes by itself) -> NO submit.
+{
+  const t = await mountButton({ autoSend: true, triggerReplies: [{ ok: true, listening: true, wasListening: false }] })
+  t.click()
+  await sleep(120)
+  t.setDraft('静音收尾后的文字')
+  await sleep(2400)
+  assert.equal(t.submit.calls, 0, 'silent finish must not auto-send')
+  console.log('ok auto-send ON after silent finish does not submit')
+  t.runtime.dispose()
+}
+
+// 6. auto-send ON + DSH 完成 but draft unchanged -> no submit.
+{
+  const t = await mountButton({ autoSend: true, triggerReplies: listenOnce })
+  t.click()
+  await sleep(120)
+  t.done()
   await sleep(400)
   assert.equal(t.submit.calls, 0, 'unchanged draft must not be submitted')
   console.log('ok auto-send ON with unchanged draft does not submit')
   t.runtime.dispose()
 }
 
-// 4. auto-send ON + silence timeout (voice window closes by itself) -> submit.
+// 7. click during the auto-send delay cancels the send.
 {
-  const t = await mountButton({ autoSend: true, triggerReplies: [{ ok: true, listening: true, wasListening: false }] })
-  t.click()
-  await sleep(120)
-  t.setDraft('静音收尾后的文字')
-  // watch(0) at 400ms -> hidden, watch(1) at +800ms -> hidden, watch(2) at +800ms -> hidden -> auto-send delay 40ms
-  await sleep(2400)
-  assert.equal(t.submit.calls, 1, 'silent finish still auto-submits')
-  console.log('ok auto-send ON after silent finish')
-  t.runtime.dispose()
-}
-
-// 5. click during the auto-send delay cancels the send.
-{
-  const t = await mountButton({ autoSend: true, triggerReplies: [{ ok: true, listening: true, wasListening: false }, { ok: true, listening: false, wasListening: true }] })
+  const t = await mountButton({ autoSend: true, triggerReplies: listenOnce })
   t.click()
   await sleep(120)
   t.setDraft('要取消的文字')
-  const stop = findAll(t.runtime.tree, (n) => n.type === 'button' && n.props && n.props['data-wetype-control'] === 'stop')[0]
-  stop.props.onClick({ preventDefault() {} })
+  t.done()
   await sleep(15)
   t.click() // during finishing
   await sleep(400)
@@ -226,7 +271,37 @@ async function mountButton({ autoSend = true, triggerReplies, stateReplies = [{ 
   t.runtime.dispose()
 }
 
-// 6. failure shows an error toast (role=alert) with the SKIP guidance.
+// 8. After DSH 完成 returns to idle the mic carries the cooling class (no stale hover tint)
+//    and the class is removed once the pointer moves.
+{
+  const t = await mountButton({ autoSend: false, triggerReplies: listenOnce })
+  t.click()
+  await sleep(120)
+  t.done()
+  await sleep(250)
+  const mic = findAll(t.runtime.tree, (n) => n.type === 'button' && n.props && n.props['data-wetype-voice'] === 'idle')[0]
+  assert.ok(mic, 'mic back in idle')
+  assert.match(mic.props.className, /dsh-wetype-cooling/, 'cooling class suppresses hover tint after finish')
+  assert.equal(mic.props.style.background, undefined, 'no inline background left behind')
+  // a synthetic mousemove at the same spot (layout change under a resting pointer) must NOT clear it
+  const wrapper = t.runtime.tree
+  const trackers = windowListeners.get('mousemove') || []
+  assert.ok(trackers.length >= 1, 'pointer tracker registered')
+  for (const fn of trackers) fn({ clientX: 100, clientY: 100 })
+  // (lastPointer was recorded at click time only if tracking saw a move before; simulate a fresh finish)
+  wrapper.props.onMouseMove({ clientX: 100, clientY: 100 })
+  await sleep(30)
+  // real pointer move -> cooling clears
+  for (const fn of trackers) fn({ clientX: 140, clientY: 140 })
+  wrapper.props.onMouseMove({ clientX: 140, clientY: 140 })
+  await sleep(30)
+  const mic2 = findAll(t.runtime.tree, (n) => n.type === 'button' && n.props && n.props['data-wetype-voice'] === 'idle')[0]
+  assert.doesNotMatch(mic2.props.className, /dsh-wetype-cooling/)
+  console.log('ok hover tint suppressed after finish until pointer moves')
+  t.runtime.dispose()
+}
+
+// 9. failure shows an error toast (role=alert) with the SKIP guidance.
 {
   const t = await mountButton({ autoSend: false, triggerReplies: [{ ok: false, code: 'SKIP', detail: 'foreground is explorer.exe' }] })
   t.click()
@@ -238,7 +313,7 @@ async function mountButton({ autoSend = true, triggerReplies, stateReplies = [{ 
   t.runtime.dispose()
 }
 
-// 7. config page renders auto-send controls + version banner.
+// 10. config page renders auto-send controls + version banner + wording about source.
 {
   runtime = createRuntime()
   active = runtime
