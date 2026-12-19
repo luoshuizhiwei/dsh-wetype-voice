@@ -54,7 +54,7 @@ const sandbox = {
     addEventListener(type, fn) { if (!windowListeners.has(type)) windowListeners.set(type, []); windowListeners.get(type).push(fn) },
     removeEventListener() {},
   },
-  document, console, setTimeout, clearTimeout, AbortController, URL,
+  document, console, setTimeout, clearTimeout, setInterval, clearInterval, AbortController, URL,
   fetch: async (url, init) => {
     const body = JSON.parse(init.body)
     const reply = body.op === 'trigger' ? { ok: true, listening: true, wasListening: false } : { ok: true, op: 'state', listening: false }
@@ -83,8 +83,8 @@ function createRuntime() {
     useState(init) { const i = idx++; if (!(i in hooks)) hooks[i] = typeof init === 'function' ? init() : init; return [hooks[i], (v) => { const nv = typeof v === 'function' ? v(hooks[i]) : v; if (nv !== hooks[i]) { hooks[i] = nv; rerender() } }] },
     useRef(init) { const i = idx++; if (!(i in hooks)) hooks[i] = { current: init }; return hooks[i] },
     useCallback(fn) { idx++; return fn },
-    useEffect(fn, deps) { const i = idx++; effects[i] = { fn, deps }; effects.length = Math.max(effects.length, idx) },
-    useLayoutEffect(fn, deps) { const i = idx++; effects[i] = { fn, deps }; effects.length = Math.max(effects.length, idx) },
+    useEffect(fn, deps) { const i = idx++; const prev = effects[i]; effects[i] = { fn, deps, prevDeps: prev ? prev.prevDeps : undefined, cleanup: prev ? prev.cleanup : undefined }; effects.length = Math.max(effects.length, idx) },
+    useLayoutEffect(fn, deps) { const i = idx++; const prev = effects[i]; effects[i] = { fn, deps, prevDeps: prev ? prev.prevDeps : undefined, cleanup: prev ? prev.cleanup : undefined }; effects.length = Math.max(effects.length, idx) },
   }
   return { react, mount(fn, p) { renderFn = fn; props = p; render() }, rerender, get tree() { return tree } }
 }

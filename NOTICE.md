@@ -29,6 +29,10 @@ Later versions (2026-12-19):
   default); Ctrl+Shift+D shortcut via DSH's shortcuts service; right-click opens
   the plugin page; WeType upgrade notice; error toast; `autoSend` /
   `autoSendDelayMs` settings.
+- 0.2.3: focus and caret are guarded inside the composer while dictating (focusin /
+  focusout / selectionchange / window blur+focus plus a gentle poll); a caret lost
+  mid-dictation is restored instead of letting WeType buffer the whole dictation
+  and dump it on finish (overlapping text). Focus is never stolen from another app.
 - 0.2.2: clicking the mic no longer moves the caret to the end of the composer; the
   user's caret position (start / middle / new line) is preserved and dictated text is
   inserted there instead of falling back to the end of the previous line.

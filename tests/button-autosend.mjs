@@ -92,7 +92,7 @@ const sandbox = {
     addEventListener(type, fn) { if (!windowListeners.has(type)) windowListeners.set(type, []); windowListeners.get(type).push(fn) },
     removeEventListener(type, fn) { const list = windowListeners.get(type); if (list) { const i = list.indexOf(fn); if (i >= 0) list.splice(i, 1) } },
   },
-  document, console, setTimeout, clearTimeout, AbortController, URL,
+  document, console, setTimeout, clearTimeout, setInterval, clearInterval, AbortController, URL,
   fetch: async (url, init) => {
     const body = JSON.parse(init.body)
     hostCalls.push(body)

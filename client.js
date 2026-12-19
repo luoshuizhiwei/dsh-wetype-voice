@@ -47,6 +47,8 @@ window.__ModuleLoader__.load({
 		const lastPointer = { x: null, y: null };
 		/** Controller for the microphone mirrored into ask-user question answer fields. */
 		let questionController = null;
+		/** Controller for the composer microphone (lets the shortcut reuse its caret guard). */
+		let mainController = null;
 
 		/**
 		 * One entry point for the keyboard shortcut. A short debounce prevents a
@@ -65,6 +67,12 @@ window.__ModuleLoader__.load({
 				// the question microphone owns the shortcut then.
 				if (questionController && questionController.isActive()) {
 					void questionController.toggle();
+					return;
+				}
+				// Prefer the composer button so the shortcut shares its caret guard and
+				// state machine (starting dictation also keeps the caret in place).
+				if (mainController && typeof mainController.toggle === "function") {
+					void mainController.toggle();
 					return;
 				}
 				void callHost({ op: "trigger" }, 8000);
@@ -168,6 +176,234 @@ window.__ModuleLoader__.load({
 		/** Keep dictation text landing in the composer even if the button stole focus. */
 		function ensureComposerFocus() {
 			focusEditable(composerEditor());
+		}
+
+		function editableContains(editable, node) {
+			return Boolean(editable && node && (node === editable || (editable.contains && editable.contains(node))));
+		}
+
+		/**
+		 * Snapshot the caret inside `editable`: a text selection for textareas, a
+		 * cloned DOM Range for the Lexical contenteditable. Returns null when there
+		 * is no selection inside (nothing to restore).
+		 */
+		function captureCaret(editable) {
+			try {
+				if (!editable) return null;
+				const tag = (editable.tagName || "").toUpperCase();
+				if (tag === "TEXTAREA" || tag === "INPUT") {
+					if (typeof editable.selectionStart !== "number") return null;
+					return { kind: "text", start: editable.selectionStart, end: editable.selectionEnd };
+				}
+				const selection = window.getSelection ? window.getSelection() : null;
+				if (selection && selection.rangeCount > 0
+					&& editableContains(editable, selection.anchorNode) && editableContains(editable, selection.focusNode)) {
+					return { kind: "range", range: selection.getRangeAt(0).cloneRange() };
+				}
+			} catch { /* no selection support */ }
+			return null;
+		}
+
+		/**
+		 * Put focus and the saved caret back into `editable`. Used only while
+		 * dictating: if the composer loses focus, WeType buffers the whole dictation
+		 * in its own window and dumps it at the wrong caret when finishing (text
+		 * overlapping the old draft). Keeping focus + caret here makes WeType stream
+		 * straight into the composer at the position where dictation started.
+		 */
+		/** >0 while restoreCaret() is focusing/setting a selection (ignore those events). */
+		let caretRestoring = 0;
+
+		function restoreCaret(editable, saved) {
+			try {
+				if (!editable || editable.isConnected === false) return false;
+				caretRestoring += 1;
+				try {
+					const active = document.activeElement;
+					if (!editableContains(editable, active)) editable.focus({ preventScroll: true });
+					if (saved && saved.kind === "text") {
+						try { editable.setSelectionRange(saved.start, saved.end); } catch { /* some input types */ }
+					} else if (saved && saved.kind === "range") {
+						const selection = window.getSelection ? window.getSelection() : null;
+						const container = saved.range && saved.range.startContainer;
+						// A range whose nodes were re-rendered away cannot be re-applied;
+						// focus alone lets Lexical restore its own selection then.
+						const usable = selection && (!container || container.isConnected !== false);
+						if (usable) {
+							try {
+								selection.removeAllRanges();
+								selection.addRange(saved.range);
+							} catch { /* stale range: keep whatever focus produced */ }
+						}
+					}
+				} finally {
+					caretRestoring -= 1;
+				}
+				return true;
+			} catch { return false; }
+		}
+
+		/** Last known caret inside each editable (composer / question textarea). */
+		const caretMemory = typeof WeakMap === "function" ? new WeakMap() : null;
+
+		/** Store the caret of `editable` unconditionally (used on focusout, before focus leaves). */
+		function captureCaretToMemory(editable) {
+			try {
+				if (!editable || !caretMemory || caretRestoring > 0) return;
+				const saved = captureCaret(editable);
+				if (saved) caretMemory.set(editable, saved);
+			} catch { /* best effort */ }
+		}
+
+		/** Remember the caret of `editable` when focus or selection is inside it. */
+		function rememberCaret(editable) {
+			try {
+				if (!editable || !caretMemory || caretRestoring > 0) return;
+				const tag = (editable.tagName || "").toUpperCase();
+				const selection = window.getSelection ? window.getSelection() : null;
+				const inside = editableContains(editable, document.activeElement)
+					|| (tag !== "TEXTAREA" && tag !== "INPUT" && selection && selection.rangeCount > 0
+						&& editableContains(editable, selection.anchorNode));
+				if (!inside) return;
+				const saved = captureCaret(editable);
+				if (saved) caretMemory.set(editable, saved);
+			} catch { /* best effort */ }
+		}
+
+		/** Track the caret in the composer and the question textarea across focus changes. */
+		function trackCarets() {
+			try {
+				const editable = composerEditor();
+				if (editable) rememberCaret(editable);
+				const field = questionField();
+				if (field) rememberCaret(field.textarea);
+			} catch { /* best effort */ }
+		}
+
+		/** Save both carets right now, even if focus already left them (focusout). */
+		function saveCaretsNow() {
+			try {
+				const editable = composerEditor();
+				if (editable) captureCaretToMemory(editable);
+				const field = questionField();
+				if (field) captureCaretToMemory(field.textarea);
+			} catch { /* best effort */ }
+		}
+
+		/**
+		 * Make `editable` focused with the caret where the user last had it.
+		 * If focus was elsewhere (e.g. the user clicked a message or another app),
+		 * the remembered caret is restored instead of jumping to the end. Falls
+		 * back to focusEditable() only when no caret was ever remembered.
+		 */
+		function prepareCaret(editable) {
+			try {
+				if (!editable) return null;
+				const saved = caretMemory ? caretMemory.get(editable) : null;
+				if (!editableContains(editable, document.activeElement)) {
+					if (saved && restoreCaret(editable, saved)) return saved;
+					focusEditable(editable);
+				}
+				return captureCaret(editable) || saved || null;
+			} catch { return null; }
+		}
+
+		/**
+		 * While `active` (i.e. WeType is listening), keep the caret inside the
+		 * editable passed through `editableRef`. Focus can be lost in several ways —
+		 * clicking elsewhere in the page, clicking WeType's own window, alt-tabbing —
+		 * so we watch focusin / focusout / selectionchange / window focus + blur and
+		 * also poll gently. Whenever the caret is outside (or its DOM selection
+		 * vanished while unfocused), focus and the last known caret position are
+		 * restored. A user who moves the caret *inside* the editor is respected: the
+		 * saved position follows their selection instead of fighting it.
+		 */
+		function useCaretGuard(active, editableRef, savedRef) {
+			useEffect(() => {
+				if (!active) return undefined;
+				const editable = editableRef.current;
+				if (!editable) return undefined;
+				if (!savedRef.current) savedRef.current = captureCaret(editable) || (caretMemory ? caretMemory.get(editable) : null);
+				let timer;
+				let disposed = false;
+				const inside = () => editableContains(editable, document.activeElement);
+				const selectionInside = () => {
+					if ((editable.tagName || "").toUpperCase() === "TEXTAREA" || (editable.tagName || "").toUpperCase() === "INPUT") return true;
+					const selection = window.getSelection ? window.getSelection() : null;
+					return Boolean(selection && selection.rangeCount > 0 && editableContains(editable, selection.anchorNode));
+				};
+				const remember = () => {
+					if (!inside() || caretRestoring > 0) return;
+					const current = captureCaret(editable);
+					if (current) {
+						savedRef.current = current;
+						try { if (caretMemory) caretMemory.set(editable, current); } catch { /* ignore */ }
+					}
+				};
+				const restore = (force) => {
+					if (disposed || !editable.isConnected) return;
+					// Never steal focus from another application: wait for our window to be
+					// focused again (the window focus handler calls restore(true)).
+					if (!force) {
+						try { if (typeof document.hasFocus === "function" && !document.hasFocus()) return; } catch { /* unknown */ }
+					}
+					if (!inside()) {
+						restoreCaret(editable, savedRef.current);
+						return;
+					}
+					// Focus is technically still on the editor, but the DOM selection was
+					// dropped (window blurred while WeType had focus). Put the caret back.
+					if (savedRef.current && savedRef.current.kind === "range" && !selectionInside()) restoreCaret(editable, savedRef.current);
+				};
+				const schedule = () => {
+					if (timer) clearTimeout(timer);
+					timer = setTimeout(() => { timer = undefined; restore(); }, 0);
+				};
+				const onSelection = () => { if (inside()) remember(); };
+				const onFocusIn = (event) => {
+					if (editableContains(editable, event.target)) { remember(); return; }
+					schedule();
+				};
+				const onFocusOut = (event) => {
+					if (editableContains(editable, event.target) && !editableContains(editable, event.relatedTarget)) {
+						const current = captureCaret(editable);
+						if (current) {
+							savedRef.current = current;
+							try { if (caretMemory) caretMemory.set(editable, current); } catch { /* ignore */ }
+						}
+						schedule();
+					}
+				};
+				const onWindowBlur = () => { remember(); };
+				const onWindowFocus = () => {
+					// Restore synchronously first: WeType may start typing right after it
+					// brings DSH back to the foreground.
+					restore(true);
+					schedule();
+				};
+				const listen = (target, type, fn, capture) => {
+					try { if (target && typeof target.addEventListener === "function") target.addEventListener(type, fn, capture); } catch { /* optional */ }
+				};
+				const unlisten = (target, type, fn, capture) => {
+					try { if (target && typeof target.removeEventListener === "function") target.removeEventListener(type, fn, capture); } catch { /* optional */ }
+				};
+				listen(document, "selectionchange", onSelection, true);
+				listen(document, "focusin", onFocusIn, true);
+				listen(document, "focusout", onFocusOut, true);
+				listen(window, "blur", onWindowBlur);
+				listen(window, "focus", onWindowFocus);
+				const interval = setInterval(() => { if (!inside()) restore(); }, 300);
+				return () => {
+					disposed = true;
+					if (timer) clearTimeout(timer);
+					clearInterval(interval);
+					unlisten(document, "selectionchange", onSelection, true);
+					unlisten(document, "focusin", onFocusIn, true);
+					unlisten(document, "focusout", onFocusOut, true);
+					unlisten(window, "blur", onWindowBlur);
+					unlisten(window, "focus", onWindowFocus);
+				};
+			}, [active, editableRef, savedRef]);
 		}
 
 		/**
@@ -332,6 +568,13 @@ window.__ModuleLoader__.load({
 			const phaseRef = useRef("idle");
 			phaseRef.current = phase;
 			const prevPhase = useRef("idle");
+			// Caret guard: while WeType is listening, keep focus and the caret inside
+			// the composer so it streams text straight into the draft at the caret the
+			// user chose. Without this, moving focus away makes WeType buffer the whole
+			// dictation and dump it back at the end on finish (overlapping old text).
+			const composerRef = useRef(null);
+			const caretRef = useRef(null);
+			useCaretGuard(phase === "listening", composerRef, caretRef);
 
 			const expanded = phase === "listening" || phase === "finishing";
 
@@ -465,7 +708,15 @@ window.__ModuleLoader__.load({
 				}
 				const wasListening = phaseRef.current === "listening";
 				finishRequested.current = wasListening && intent === "done";
-				ensureComposerFocus();
+				// Capture the caret BEFORE anything else (the user may have moved it inside
+				// the editor); when starting, ensure the composer has focus and the caret
+				// the user last had (remembered across clicks elsewhere in the page).
+				composerRef.current = composerEditor();
+				if (wasListening) {
+					if (caretRef.current && composerRef.current) restoreCaret(composerRef.current, caretRef.current);
+				} else {
+					caretRef.current = prepareCaret(composerRef.current) || captureCaret(composerRef.current);
+				}
 				if (wasListening) setPhase("finishing");
 				else setPhase("sending");
 				setMessage("");
@@ -475,6 +726,10 @@ window.__ModuleLoader__.load({
 					const listening = result.listening === true;
 					if (listening) {
 						startDraft.current = draftNow.current || "";
+						if (!wasListening) {
+							composerRef.current = composerEditor();
+							if (!caretRef.current) caretRef.current = captureCaret(composerRef.current);
+						}
 						setPhase("listening");
 						setMessage(hostMeta.autoSend === true ? "微信输入法正在听，说完点一下结束（点「完成」将自动发送）" : "微信输入法正在听，说完点一下结束");
 						watch(0);
@@ -501,6 +756,20 @@ window.__ModuleLoader__.load({
 				setPhase("error");
 				setMessage(`微信输入法语音输入未触发：${(result && (result.detail || result.error)) || "未知原因"}`);
 			}, [locked, stopPolling, watch, maybeAutoSend, clearAutoSend]);
+
+			// Expose the composer mic to the global shortcut (Ctrl+Shift+D) while
+			// mounted, so the shortcut starts dictation through the same caret guard
+			// and state machine as a click.
+			const toggleRef = useRef(undefined);
+			toggleRef.current = () => { void trigger("toggle"); };
+			useEffect(() => {
+				const controller = {
+					isActive: () => phaseRef.current === "listening" || phaseRef.current === "sending",
+					toggle: () => { if (toggleRef.current) toggleRef.current(); },
+				};
+				mainController = controller;
+				return () => { if (mainController === controller) mainController = null; };
+			}, []);
 
 			const title = phase === "listening" ? "微信输入法正在听（点击结束）"
 				: phase === "finishing" ? "正在结束听写…"
@@ -610,12 +879,17 @@ window.__ModuleLoader__.load({
 			const [message, setMessage] = useState("");
 			const [toastPos, setToastPos] = useState(null);
 			const targetRef = useRef(null);
+			const textareaRef = useRef(null);
+			const caretRef = useRef(null);
 			const phaseRef = useRef("idle");
 			phaseRef.current = phase;
 			const mounted = useRef(true);
 			const pollTimer = useRef(undefined);
 			const buttonRef = useRef(null);
 			const toggleRef = useRef(undefined);
+			// Keep focus + caret in the question textarea while dictating (same reason
+			// as the composer guard: a blurred target makes WeType buffer and dump text).
+			useCaretGuard(phase === "listening", textareaRef, caretRef);
 
 			// Track the current question answer textarea; attach a marker class so CSS
 			// reserves room for the mic and positions it inside the field.
@@ -630,6 +904,7 @@ window.__ModuleLoader__.load({
 					if (prev && prev.field) { try { prev.field.classList.remove("dsh-wetype-answer-field"); } catch { /* gone */ } }
 					if (found && found.field) { try { found.field.classList.add("dsh-wetype-answer-field"); } catch { /* gone */ } }
 					targetRef.current = found;
+					textareaRef.current = found ? found.textarea : null;
 					setTarget(found);
 				};
 				// DOM mutations can be frequent (streaming text); coalesce them.
@@ -705,7 +980,11 @@ window.__ModuleLoader__.load({
 				setMessage("");
 				setToastPos(null);
 				// WeType types into the focused control: put the caret in the question textarea.
-				focusEditable(found.textarea);
+				if (wasListening) {
+					if (caretRef.current) restoreCaret(found.textarea, caretRef.current);
+				} else {
+					caretRef.current = prepareCaret(found.textarea) || captureCaret(found.textarea);
+				}
 				const result = await callHost({ op: "trigger" }, 8000);
 				if (!mounted.current) return;
 				if (result && result.ok) {
@@ -1197,6 +1476,26 @@ window.__ModuleLoader__.load({
 						return () => {
 							window.removeEventListener("mousemove", track, { capture: true });
 							window.removeEventListener("pointermove", track, { capture: true });
+						};
+					});
+				} catch { /* optional */ }
+				// Remember the caret of the composer / question textarea whenever the user
+				// moves it, so a later click on the mic restores it instead of jumping.
+				try {
+					ctx.effect(() => {
+						const onChange = () => trackCarets();
+						const onLeave = () => saveCaretsNow();
+						document.addEventListener("selectionchange", onChange, true);
+						document.addEventListener("focusin", onChange, true);
+						document.addEventListener("focusout", onLeave, true);
+						window.addEventListener("keyup", onChange, true);
+						window.addEventListener("mouseup", onChange, true);
+						return () => {
+							document.removeEventListener("selectionchange", onChange, true);
+							document.removeEventListener("focusin", onChange, true);
+							document.removeEventListener("focusout", onLeave, true);
+							window.removeEventListener("keyup", onChange, true);
+							window.removeEventListener("mouseup", onChange, true);
 						};
 					});
 				} catch { /* optional */ }

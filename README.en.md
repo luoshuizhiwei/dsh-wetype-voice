@@ -28,6 +28,7 @@ DSH's built-in voice input uses a local SenseVoice model that has to be download
 4. Still no voice window: check WeType → 设置 → 语音输入 that voice input is enabled, and 设置 → 快捷键 → 语音输入 for the binding.
 5. Don't click "完成" repeatedly while dictating: once the finish request is sent the button turns grey and spins; wait for the mic icon to come back.
 6. **Your caret position is kept**: put the caret at the start, the middle, or on a new line of the draft, then click the mic — dictated text is inserted there, it does not jump to the end or fall back to the previous line.
+7. **The caret is guarded while dictating**: if you click elsewhere on the page, move the caret out of the editor, or switch windows mid-dictation, the plugin pulls focus and the caret back to where you started, so WeType keeps streaming text straight into the draft — it no longer buffers the whole dictation in its own window and dumps it back on finish (which caused overlapping text). Moving the caret *inside* the editor during dictation is respected. The plugin never steals focus while another application is in front; focus is restored as soon as you return to DSH.
 
 ### When the model asks you to choose (the \Other\ free-text answer)
 
@@ -115,6 +116,7 @@ Based on ideas and code from [shimiei/dsh-wetype-voice](https://github.com/shimi
 - 0.2.0 additions: right-click → plugin page, Ctrl+Shift+D shortcut, auto-send (off by default), WeType upgrade notice, error toast.
 - 0.2.1: auto-send only fires on DSH's own 完成 button (WeType's 完成 / silence finish / mic toggle never send); a microphone is added to the answer textarea of ask-user question cards (the "Other" free-text answer); the mic no longer keeps a hover tint after finishing.
 - 0.2.2: clicking the mic no longer moves the caret to the end — the caret position you set (start, middle, new line) is preserved and dictated text is inserted there; fixed text landing at the end of the previous line after a line break.
+- 0.2.3: the composer's focus and caret are guarded for the whole dictation — clicking elsewhere, moving the caret out, or switching windows mid-dictation pulls focus and the caret back to where dictation started, so WeType keeps streaming into the draft instead of buffering the whole utterance and dumping it back on finish (overlapping text); the plugin never steals focus while another app is in front and restores the caret as soon as DSH is back.
 - Package name and client module id changed to `@luoshuizhiwei/dsh-wetype-voice`; the config page uses a package-scoped key.
 
 Upstream copyright and license are retained in `LICENSE` and `NOTICE.md`. Not an official Tencent/WeChat or DeepSeek project.
