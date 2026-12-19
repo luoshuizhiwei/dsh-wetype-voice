@@ -1,12 +1,16 @@
 # CI for @luoshuizhiwei/dsh-wetype-voice
 #
-# 三个阶段：test（每次 push / PR 跑离线测试）、publish（推 v* 标签时用 npm OIDC
-# 可信发布）、release（发布成功后给同一个标签建 GitHub Release）。
+# 两个阶段：test（每次 push / PR 跑离线测试）、release（推 v* 标签时把 npm 包打成
+# tarball 并创建 GitHub Release，作为「GitHub 通道」的安装来源）。
 #
-# 1. test：纯 Node 离线测试，三平台都能跑；Windows 额外覆盖真实 PowerShell 注入器。
-# 2. publish：用 OIDC Trusted Publishing（npm 侧登记「这个仓库的 ci.yml 可以发布」），
-#    本机和仓库里都不存 npm 令牌。首次发布（包还不存在时 npm 不接受登记）由本机手动完成。
-# 3. release：正文取自标签注解（注解必须经 API 读，actions/checkout 检出的标签不带注解）。
+# 安装方式（DSH 插件管理器原生支持 git 仓库与 tarball 两种来源）：
+#   dsh plugin add github:luoshuizhiwei/dsh-wetype-voice
+#   dsh plugin add https://github.com/luoshuizhiwei/dsh-wetype-voice/releases/download/v0.2.0/dsh-wetype-voice-0.2.0.tgz
+#
+# 为什么没有 npm 发布：本机 npm 账号只剩一个只授权给 dsh-desktop-restart 的
+# package-scoped 令牌，新包首次发布需要交互式 2FA 登录；用户决定走 GitHub 通道。
+# 以后若要恢复 npm OIDC 发布，见 docs/verification.md 的说明（先手动发一次首版，
+# 再 `npm trust github`，之后推 v* 标签由 CI 自动发）。
 name: ci
 
 on:
@@ -36,51 +40,9 @@ jobs:
       - name: Run offline tests
         run: npm test
 
-  publish:
-    # 只有打标签（v0.2.0 这类）才发布；普通提交只测试。
+  release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: test
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write   # OIDC：向 npm 证明「这次发布来自这个仓库」
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          registry-url: https://registry.npmjs.org
-
-      - name: Verify release tag matches package version
-        run: node -e 'const p = require("./package.json"); const expected = "v" + p.version; if (process.env.GITHUB_REF_NAME !== expected) { console.error("Expected tag " + expected + ", got " + process.env.GITHUB_REF_NAME); process.exit(1); }'
-
-      # OIDC 需要 npm ≥ 11.5.1 与 Node ≥ 22.14；Node 24 自带的 npm 已满足，显式升到 latest 保险。
-      - name: Ensure npm supports OIDC (>= 11.5.1)
-        run: npm install -g npm@latest
-
-      # 首次发布（本机手动 npm publish 0.2.0）时该版本已存在；标签重推或重跑时
-      # npm 会报 EPUBLISHCONFLICT。这里先查版本：已存在就跳过，不算失败。
-      - name: Skip when this version is already on npm
-        id: exists
-        run: |
-          if npm view "$(node -p "require('./package.json').name")@$(node -p "require('./package.json').version")" version >/dev/null 2>&1; then
-            echo "already=true" >> "$GITHUB_OUTPUT"
-            echo "该版本已在 npm 上，跳过发布。"
-          else
-            echo "already=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      # prepublishOnly 未设置；测试已由 test job 把关。
-      # 不设 NODE_AUTH_TOKEN：npm ≥ 11.5.1 检测到 GitHub OIDC 环境会优先走短命令牌。
-      - name: Publish to npm (OIDC trusted publishing)
-        if: steps.exists.outputs.already != 'true'
-        run: npm publish --ignore-scripts
-
-  release:
-    # 排在 publish 之后：Release 出现就说明 npm 上确实有对应版本。
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, publish]
     runs-on: ubuntu-latest
     permissions:
       contents: write   # 建 Release 需要写仓库内容
@@ -89,14 +51,29 @@ jobs:
         with:
           fetch-depth: 0
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Verify release tag matches package version
+        run: node -e 'const p = require("./package.json"); const expected = "v" + p.version; if (process.env.GITHUB_REF_NAME !== expected) { console.error("Expected tag " + expected + ", got " + process.env.GITHUB_REF_NAME); process.exit(1); }'
+
+      - name: Build tarball
+        run: |
+          npm pack --ignore-scripts
+          mv luoshuizhiwei-dsh-wetype-voice-*.tgz "dsh-wetype-voice-${GITHUB_REF_NAME#v}.tgz"
+          ls -l ./*.tgz
+
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="$GITHUB_REF_NAME"
-          # 已存在（手动建过 / 重跑）就保留现有正文，避免 HTTP 422 红叉。
+          asset="dsh-wetype-voice-${tag#v}.tgz"
+          # 已存在（手动建过 / 重跑）就补传资产、保留现有正文，避免 HTTP 422 红叉。
           if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release $tag 已存在，保留现有正文，跳过创建。"
+            echo "Release $tag 已存在，保留现有正文，补传 tarball（如有）。"
+            gh release upload "$tag" "$asset" --clobber
             exit 0
           fi
 
@@ -110,8 +87,13 @@ jobs:
           fi
           {
             printf '%s\n\n' "$note"
-            if [ -n "$prev" ]; then
-              printf '**Full Changelog**: https://github.com/%s/compare/%s...%s\n' "$GITHUB_REPOSITORY" "$prev" "$tag"
-            fi
+            printf '## 安装（GitHub 通道）\n\n'
+            printf '```sh\n'
+            printf 'dsh plugin add github:luoshuizhiwei/dsh-wetype-voice\n'
+            printf '# 或固定到本版本：\n'
+            printf 'dsh plugin add https://github.com/%s/releases/download/%s/%s\n' "$GITHUB_REPOSITORY" "$tag" "$asset"
+            printf '```\n\n'
+            printf '安装或升级后请**完整退出并重新打开 DSH**。\n\n'
+            printf '**Full Changelog**: https://github.com/%s/compare/%s...%s\n' "$GITHUB_REPOSITORY" "${prev:-$tag}" "$tag"
           } > release-notes.md
-          gh release create "$tag" --title "$tag" --notes-file release-notes.md --verify-tag
+          gh release create "$tag" --title "$tag" --notes-file release-notes.md --verify-tag "$asset"

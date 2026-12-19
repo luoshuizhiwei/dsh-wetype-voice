@@ -37,9 +37,13 @@ DSH's built-in voice input uses a local SenseVoice model that has to be download
 
 ## Installation
 
+**Via GitHub** (the DSH plugin manager accepts git repositories and tarballs):
+
 ```sh
-dsh plugin add @luoshuizhiwei/dsh-wetype-voice
+dsh plugin add github:luoshuizhiwei/dsh-wetype-voice
 ```
+
+You can also paste https://github.com/luoshuizhiwei/dsh-wetype-voice into Plugins → Add plugin, or download dsh-wetype-voice-<version>.tgz from [Releases](https://github.com/luoshuizhiwei/dsh-wetype-voice/releases) and enter its full path there.
 
 After installing or updating, **fully quit and reopen DSH** so the UI and the host load the same version.
 

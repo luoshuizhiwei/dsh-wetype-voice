@@ -37,9 +37,13 @@ DSH 自带的语音输入走本地 SenseVoice 模型，要单独下载模型；�
 
 ## 安装
 
+**通过 GitHub 安装**（DSH 插件管理器支持 git 仓库和 tarball 两种来源）：
+
 ```sh
-dsh plugin add @luoshuizhiwei/dsh-wetype-voice
+dsh plugin add github:luoshuizhiwei/dsh-wetype-voice
 ```
+
+也可以在「插件 → 添加插件」里填仓库地址 https://github.com/luoshuizhiwei/dsh-wetype-voice，或下载 [Releases](https://github.com/luoshuizhiwei/dsh-wetype-voice/releases) 里的 dsh-wetype-voice-<版本>.tgz 后在「添加插件」里填它的完整路径。
 
 安装或升级后，请**完整退出并重新打开 DSH**，让界面和宿主加载同一版本。
 

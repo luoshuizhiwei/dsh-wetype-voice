@@ -120,3 +120,14 @@
 - **配置页新版实拍**：未拿到截图（桌面焦点多次被其他窗口抢占）；渲染由 `button-autosend.mjs` 的断言覆盖。
 - **浅色主题**：未实拍。
 - **系统级全局热键**：Ctrl+Shift+D 仅在 DSH 窗口内有效（且 `guard=auto` 要求 DSH 前台）；未实现 DSH 不在前台时的系统热键。
+
+---
+
+## 5. 发布到 GitHub（2026-12-19 16:15–16:40）
+
+- 公开仓库：<https://github.com/luoshuizhiwei/dsh-wetype-voice>（`master`，MIT，含中英文 README、`docs/images/` 裁剪后的 3 张界面图、`tests/`、`.github/workflows/ci.yml`）。
+- 仓库布局：`package/` 目录本身即仓库根（`package.json`、`lib/`、`client.js`、`tests/`、`docs/` 同级）；本地安装的 profile 依赖 `link:E:/AgentWork/DSH/wetype-voice-20261219/package` 不变。
+- 测试改为跨平台：`host-smoke.mjs` 在非 Windows 上跳过 PowerShell 注入器相关断言，Windows 上照旧实测；三套测试在系统 Node（v24）下均 PASS，CI 首轮 `ubuntu-latest` / `windows-latest` × Node 20/22/24 六档全绿（run 50464446989）。
+- **安装通道 = GitHub**：`dsh plugin add github:luoshuizhiwei/dsh-wetype-voice`，或 Releases 里的 `dsh-wetype-voice-0.2.0.tgz`（由 CI 在推 `v*` 标签时 `npm pack` 产出）。
+- **npm 未发布**：本机 npm 令牌是只授权给 `@luoshuizhiwei/dsh-desktop-restart` 的 package-scoped token（`bypass_2fa=false`），对未发布的新包 `npm publish` 返回 404，`npm trust github` 返回 E403 要求 2FA；浏览器 `npm login --auth-type=web` 后弹出 Windows 安全中心通行密钥二维码，无法由代理完成。用户决定走 GitHub 通道。以后要上 npm：在浏览器完成一次 `npm login`（或新建可发布的 token）→ 手动 `npm publish --access public` 首发 → `npm trust github @luoshuizhiwei/dsh-wetype-voice --file ci.yml --repo luoshuizhiwei/dsh-wetype-voice --allow-publish` → 之后推 `v*` 标签即可由 CI 的 OIDC 发布（当前 CI 已不含 npm 发布步骤，需要时再恢复）。
+- 未随仓库公开：`evidence/`（整屏截图与日志，留在本机）；截图已裁剪到只剩 DSH 窗口内容。
