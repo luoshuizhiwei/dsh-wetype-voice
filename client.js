@@ -122,25 +122,46 @@ window.__ModuleLoader__.load({
 			} catch { return null; }
 		}
 
-		/** Move focus into an editable (Lexical composer or a plain textarea) with the caret at the end. */
+		/**
+		 * Make sure focus is in `editable` WITHOUT moving the user's caret.
+		 *
+		 * The mic buttons call preventDefault() on mousedown, so clicking them keeps
+		 * the editor focused and the caret where the user left it (start of a line,
+		 * middle of text, a freshly created empty line...). In that case we must do
+		 * nothing at all: forcing a DOM selection to the end used to make the caret
+		 * jump and desynced Lexical's own selection, so dictated text landed at the
+		 * end of the previous line instead of on the new line.
+		 *
+		 * Only when focus is genuinely elsewhere do we focus the editable, restoring
+		 * its previous selection (textarea) or leaving an existing in-editor selection
+		 * untouched; moving to the end is a last resort when no selection exists.
+		 */
 		function focusEditable(editable) {
 			try {
 				if (!editable) return;
-				editable.focus({ preventScroll: true });
+				const active = document.activeElement;
+				if (active === editable || (active && editable.contains && editable.contains(active))) return;
 				const tag = (editable.tagName || "").toUpperCase();
 				if (tag === "TEXTAREA" || tag === "INPUT") {
-					const length = typeof editable.value === "string" ? editable.value.length : 0;
-					try { editable.setSelectionRange(length, length); } catch { /* some input types */ }
+					const start = typeof editable.selectionStart === "number" ? editable.selectionStart : null;
+					const end = typeof editable.selectionEnd === "number" ? editable.selectionEnd : null;
+					editable.focus({ preventScroll: true });
+					if (start !== null && end !== null) {
+						try { editable.setSelectionRange(start, end); } catch { /* some input types */ }
+					}
 					return;
 				}
-				const selection = window.getSelection();
-				if (selection) {
-					const range = document.createRange();
-					range.selectNodeContents(editable);
-					range.collapse(false);
-					selection.removeAllRanges();
-					selection.addRange(range);
-				}
+				const selection = window.getSelection ? window.getSelection() : null;
+				const inside = selection && selection.rangeCount > 0 && editable.contains
+					&& (editable.contains(selection.anchorNode) || editable.contains(selection.focusNode));
+				editable.focus({ preventScroll: true });
+				if (inside || !selection) return;
+				if (selection.rangeCount > 0 && editable.contains(selection.anchorNode)) return;
+				const range = document.createRange();
+				range.selectNodeContents(editable);
+				range.collapse(false);
+				selection.removeAllRanges();
+				selection.addRange(range);
 			} catch { /* focusing is best effort */ }
 		}
 

@@ -27,6 +27,7 @@ DSH's built-in voice input uses a local SenseVoice model that has to be download
 3. If nothing happens: open Plugins → Installed → 微信输入法语音 → click the row title "微信输入法语音" to reach the config page and check "语音快捷键". On WeType 3.0.4.27 here the binding is **Left Ctrl + F1** (`lctrl+f1`), which is also the plugin default; newer WeType builds may default to `ctrl+win`, so both are in the auto-detect list. Use "录入" to press your actual shortcut, or "自动探测" to let the plugin try candidates, or type it and click "保存". Changes apply on the next click, no restart needed.
 4. Still no voice window: check WeType → 设置 → 语音输入 that voice input is enabled, and 设置 → 快捷键 → 语音输入 for the binding.
 5. Don't click "完成" repeatedly while dictating: once the finish request is sent the button turns grey and spins; wait for the mic icon to come back.
+6. **Your caret position is kept**: put the caret at the start, the middle, or on a new line of the draft, then click the mic — dictated text is inserted there, it does not jump to the end or fall back to the previous line.
 
 ### When the model asks you to choose (the \Other\ free-text answer)
 
@@ -113,6 +114,7 @@ Based on ideas and code from [shimiei/dsh-wetype-voice](https://github.com/shimi
 - UI rewritten in the official voice-input style (28×28 outline mic, expanded capture row hiding the normal controls, `--dsw-alias-*` theme tokens).
 - 0.2.0 additions: right-click → plugin page, Ctrl+Shift+D shortcut, auto-send (off by default), WeType upgrade notice, error toast.
 - 0.2.1: auto-send only fires on DSH's own 完成 button (WeType's 完成 / silence finish / mic toggle never send); a microphone is added to the answer textarea of ask-user question cards (the "Other" free-text answer); the mic no longer keeps a hover tint after finishing.
+- 0.2.2: clicking the mic no longer moves the caret to the end — the caret position you set (start, middle, new line) is preserved and dictated text is inserted there; fixed text landing at the end of the previous line after a line break.
 - Package name and client module id changed to `@luoshuizhiwei/dsh-wetype-voice`; the config page uses a package-scoped key.
 
 Upstream copyright and license are retained in `LICENSE` and `NOTICE.md`. Not an official Tencent/WeChat or DeepSeek project.

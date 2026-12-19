@@ -29,6 +29,9 @@ Later versions (2026-12-19):
   default); Ctrl+Shift+D shortcut via DSH's shortcuts service; right-click opens
   the plugin page; WeType upgrade notice; error toast; `autoSend` /
   `autoSendDelayMs` settings.
+- 0.2.2: clicking the mic no longer moves the caret to the end of the composer; the
+  user's caret position (start / middle / new line) is preserved and dictated text is
+  inserted there instead of falling back to the end of the previous line.
 - 0.2.1: auto-send fires only when the user clicks DSH's own 完成 button (WeType's
   own finish, silence auto-finish and mic toggle never send); a microphone is
   portalled into ask-user question answer fields ("其他" free-text answers); the

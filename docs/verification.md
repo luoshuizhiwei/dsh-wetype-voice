@@ -156,3 +156,39 @@
 ### 未实机验证
 
 - 本轮改动后桌面被其它应用占用，未再对实时界面做鼠标实测（点击/选择题/悬停底色）；自动发送按来源分流、提问麦克风、cooling 类均由组件测试用真实 `client.js` 代码路径覆盖。实机验证可在 DSH 里打开一个带选项的提问复测。
+
+---
+
+## 7. 0.2.2（2026-12-19 19:10–19:50）：保留光标位置（用户反馈）
+
+用户反馈两点，其实是同一个根因：
+
+1. 「把输入框光标放到前面，点击语音输入时，它会自动跳转到最后」
+2. 「选择换行到下一行进行输入，但结束语音输入后会在之前那一行的后面填充」
+
+### 根因
+
+`focusEditable()`（0.1.0 起）在每次点击麦克风时都会：
+
+- 对 Lexical contenteditable：`range.selectNodeContents(editable); range.collapse(false); selection.removeAllRanges(); selection.addRange(range)` —— 直接把浏览器 DOM 选区移到内容末尾；
+- 对 textarea：`setSelectionRange(length, length)` —— 同样移到末尾。
+
+点击麦克风按钮的 `onMouseDown` 已经 `preventDefault()`，编辑器本来就保持焦点、光标本来就在用户放的位置；这段「确保焦点」代码多此一举地把 DOM 选区强行挪到末尾。对 Lexical 而言，DOM 选区被外部改写后它自己的 selection 与 DOM 失步：视觉上光标跳到末尾，或者换行后 Lexical 仍认为光标在上一行，导致听写文字插回上一行末尾。
+
+### 修复（`focusEditable` 重写）
+
+- 编辑器已经是焦点（`document.activeElement === editable` 或包含 activeElement）→ **直接返回，什么都不做**（不 focus、不碰选区）。
+- 焦点确实在别处 → 只 `focus({preventScroll:true})`，然后：
+  - textarea/input：恢复原来的 `selectionStart/selectionEnd`（不清到末尾）；
+  - contenteditable：若选区/光标本来就在编辑器内则保留；只有在完全没有选区时才退回到末尾。
+- `ensureComposerFocus()` 和提问卡片的 `focusEditable(found.textarea)` 共用这个函数，两处都受益。
+
+### 测试
+
+新增 `tests/caret-preserve.mjs`（mock Lexical DOM + 真实 `client.js`）：
+
+- 光标在编辑器内时点麦克风：`focus` 调用 0 次、`getSelection/removeAllRanges/addRange/createRange` 调用 0 次（不移动光标）。
+- 焦点在别处、编辑器内已有选区：重新 focus，但不改选区（不强行到末尾）。
+- 焦点在别处且没有任何选区：才退回到末尾（旧行为仅保留在此兜底场景）。
+
+五套测试在系统 Node v24 全部 PASS（`evidence/round5-*.txt`）。实机未再复测（桌面被其它程序占用），行为由组件测试覆盖。
