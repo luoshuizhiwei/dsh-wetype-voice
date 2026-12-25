@@ -128,6 +128,13 @@ dsh plugin add github:luoshuizhiwei/dsh-wetype-voice
 - 0.2.2：修复点击语音输入时光标跳到末尾（现在保留你放光标的位置，在草稿开头/中间/新换行处开始听写文字就插在那里）；修复换行后听写文字又回到上一行末尾的问题。
 - 0.2.3：听写全程守住输入框的焦点和光标位置——中途鼠标点了别处、光标离开输入框、或切到微信输入法窗口再回来，都会自动把焦点和光标放回原处，微信输入法继续把文字写进草稿，不再出现它把整段话攒起来、结束时整段倒回造成文字重叠；也不会在你切到别的应用时抢焦点（切回 DSH 立刻恢复）。
 - 0.2.4：正式上架 npm（`dsh plugin add @luoshuizhiwei/dsh-wetype-voice`），配置 GitHub Actions OIDC 自动发布到 npm；代码与 0.2.3 一致。
+
+## 发版（给维护者）
+
+两条路都会自动把同一版本发到 npm（npm 侧审核放行需再等 3～5 分钟）：
+
+1. **在 GitHub 网页发布 Release**（自动发 npm）：先把 `package.json` 的 `version` 改成目标版本并合入 master，然后到仓库 Releases 页面点「Draft a new release」→ 新建标签 `v<版本>`（去掉 `v` 必须与 `package.json` 的 `version` 完全一致）→ 点「Publish release」。CI 检测到 Release 发布后会自动跑测试并用 OIDC 发到 npm；这个版本已经在 npm 上时不会重复发（跳过发布步骤）。
+2. **本地推标签**（自动发 npm + 自动建 Release）：改好版本号后执行 `git tag v<版本> && git push origin v<版本>`。CI 先测后发 npm，再建 GitHub Release（正文取自标签注解）。
 - 包名与客户端模块 id 改为 `@luoshuizhiwei/dsh-wetype-voice`；插件配置页使用独立的包作用域 key，避免与上游冲突。
 
 上游版权与许可见 `LICENSE` 与 `NOTICE.md`。不是腾讯 / 微信或 DeepSeek 官方项目。

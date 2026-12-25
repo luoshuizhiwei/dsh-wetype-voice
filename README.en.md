@@ -130,6 +130,13 @@ Based on ideas and code from [shimiei/dsh-wetype-voice](https://github.com/shimi
 - 0.2.4: published to npm (`dsh plugin add @luoshuizhiwei/dsh-wetype-voice`) with GitHub Actions OIDC trusted publishing; same code as 0.2.3.
 - Package name and client module id changed to `@luoshuizhiwei/dsh-wetype-voice`; the config page uses a package-scoped key.
 
+## Releasing (for maintainers)
+
+Both paths publish the version to npm automatically (npm's registry review takes another 3–5 minutes):
+
+1. **Publish a Release on GitHub (also publishes to npm)**: bump `version` in `package.json` and merge to `master` first, then open Releases → Draft a new release → create tag `v<version>` (must equal `version` after stripping `v`) → Publish release. CI runs the tests and publishes to npm via OIDC; if that exact version is already on npm, publishing is skipped.
+2. **Push a git tag (publishes to npm and creates the GitHub Release)**: after bumping `version`, run `git tag v<version> && git push origin v<version>`. CI tests, publishes to npm, then creates the GitHub Release.
+
 Upstream copyright and license are retained in `LICENSE` and `NOTICE.md`. Not an official Tencent/WeChat or DeepSeek project.
 
 ## License

@@ -244,3 +244,11 @@
   - 新增 `publish` job（`if: startsWith(github.ref, 'refs/tags/v')`，`permissions: { contents: read, id-token: write }`，`npm install -g npm@latest` 后 `npm publish --ignore-scripts`，不设 `NODE_AUTH_TOKEN`）。
   - `release` job 改为 `needs: [test, publish]`，Release 正文增加 npm 安装方式。
 - 0.2.4：代码与 0.2.3 完全一致，仅版本号、README 安装说明、CI 变化；推 `v0.2.4` 标签验证 CI 自动发 npm + 建 Release。
+
+### 补充（2026-12-25 23:25）：支持「在 GitHub 发布 Release → 自动发 npm」
+
+用户问「能不能在 GitHub 上发布后，它自动在 NPM 上发布」。`ci.yml` 的 `on` 增加 `release: [published]`：
+
+- 手动在 GitHub 网页点「Publish release」→ 触发 `test`（checkout `github.event.release.tag_name`）→ `publish`（校验标签 `v<version>` 与 `package.json` 一致，用 `npm view <pkg>@<ver>` 检查该版本是否已在 npm 上，已在则跳过发布，避免重复发版失败；不在则用 OIDC 发布）。
+- `release` job 只在 `github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')` 时跑，避免在手动建的 Release 上重复建 Release 或覆盖其正文。
+- 注意：GitHub 的 OIDC Trusted Publishing 信任配置不绑定事件类型，只绑定仓库、工作流文件 `ci.yml`（以及可选环境），所以 `release` 事件触发同样能过 npm OIDC 认证。

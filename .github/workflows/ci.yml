@@ -1,8 +1,13 @@
 # CI for @luoshuizhiwei/dsh-wetype-voice
 #
-# 三个阶段：test（每次 push / PR 跑离线测试）、publish（推 v* 标签时通过
-# npm OIDC Trusted Publishing 发布到 npm）、release（npm 发布成功后打包
-# tarball 并创建 GitHub Release）。
+# 三个阶段：test（每次 push / PR / Release 跑离线测试）、publish（发布到 npm）、
+# release（推 v* 标签时建 GitHub Release；如果是手动在 GitHub 建 Release 触发的，
+# Release 已存在，publish 完成后直接结束）。
+#
+# 两种发版方式都会自动发到 npm：
+#   1. 在 GitHub 网页 Releases → Draft a new release → 新建标签 v<版本> → Publish release
+#      （注意 package.json 的 version 必须与标签去掉 v 后一致）
+#   2. 本地推标签：git tag v<版本> && git push origin v<版本>
 #
 # 安装方式：
 #   dsh plugin add @luoshuizhiwei/dsh-wetype-voice                 # npm（推荐）
@@ -12,7 +17,7 @@
 # npm OIDC 说明：已在 npm 侧为 @luoshuizhiwei/dsh-wetype-voice 配置
 # Trusted Publisher（仓库 luoshuizhiwei/dsh-wetype-voice，工作流 ci.yml，
 # 权限 publish + stage publish）。CI 用 GitHub 的短期 OIDC 令牌换取发布凭证，
-# 仓库里不存 npm token，也不需要手动 OTP。参考同作者的 dsh-desktop-restart。
+# 仓库里不存 npm token，也不需要手动 OTP。
 name: ci
 
 on:
@@ -20,6 +25,8 @@ on:
     branches: [master]
     tags: ['v*']
   pull_request:
+  release:
+    types: [published]
 
 permissions:
   contents: read
@@ -34,6 +41,8 @@ jobs:
         node: [20, 22, 24]
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref }}
 
       - uses: actions/setup-node@v4
         with:
@@ -43,7 +52,7 @@ jobs:
         run: npm test
 
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')
     needs: test
     runs-on: ubuntu-latest
     permissions:
@@ -51,6 +60,8 @@ jobs:
       id-token: write   # OIDC：向 npm 证明「这次发布来自这个仓库」
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref }}
 
       - uses: actions/setup-node@v4
         with:
@@ -58,17 +69,33 @@ jobs:
           registry-url: https://registry.npmjs.org
 
       - name: Verify release tag matches package version
-        run: node -e 'const p = require("./package.json"); const expected = "v" + p.version; if (process.env.GITHUB_REF_NAME !== expected) { console.error("Expected tag " + expected + ", got " + process.env.GITHUB_REF_NAME); process.exit(1); }'
+        run: node -e 'const p = require("./package.json"); const tag = process.env.GITHUB_REF_NAME; const expected = "v" + p.version; if (tag !== expected) { console.error("Tag " + tag + " does not match package.json version " + expected + ". Bump version first."); process.exit(1); }'
+
+      - name: Skip if already on npm
+        id: check
+        run: |
+          pkg="$(node -p 'require("./package.json").name')"
+          ver="$(node -p 'require("./package.json").version')"
+          existing="$(npm view "${pkg}@${ver}" version 2>/dev/null || true)"
+          if [ "$existing" = "$ver" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "${pkg}@${ver} 已在 npm 上，跳过重复发布。"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Ensure npm supports OIDC (>= 11.5.1)
+        if: steps.check.outputs.skip != 'true'
         run: npm install -g npm@latest
 
       # 不设 NODE_AUTH_TOKEN：npm ≥ 11.5.1 在 GitHub Actions OIDC 环境下走短期令牌。
       - name: Publish to npm (OIDC trusted publishing)
+        if: steps.check.outputs.skip != 'true'
         run: npm publish --ignore-scripts
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # 只在「推 v* 标签」时由 CI 建 Release；手动在 GitHub 建的 Release 已存在。
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [test, publish]
     runs-on: ubuntu-latest
     permissions:
