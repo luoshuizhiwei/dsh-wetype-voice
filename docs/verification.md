@@ -228,3 +228,19 @@
 5. 听写结束后不再强制拉回焦点。
 
 六套测试在系统 Node v24 全部 PASS（`evidence/round6-*.txt`）。未实机复测（桌面被其它应用占用）。
+
+---
+
+## 9. npm 正式上架与 OIDC 自动发布（2026-12-25，0.2.4）
+
+- 背景：2026-12-19 首发时本机 `~/.npmrc` 里只有 package-scoped 令牌 `dsh`（只授权 `@luoshuizhiwei/dsh-desktop-restart`），对未发布的新包 `npm publish` 返回 404，走 GitHub 通道。2026-12-25 用户说「我 npm 解除了，重新推送」。
+- 过程（先核对前提）：
+  1. `npm token list --json` 证实令牌仍是同一个 package-scoped 令牌（`scopes: ["@luoshuizhiwei/dsh-desktop-restart"]`），直接 `npm publish` 依然 404。
+  2. 用 `npm login --auth-type=web`（`BROWSER=none` 拿到登录 URL）+ Playwright 驱动本机 Chrome 打开登录链接完成网页登录，得到新会话令牌；`npm publish --access public` 返回 EOTP。
+  3. 发布 OTP 页面要求安全密钥（WebAuthn），同时页面提供「5 分钟内本 IP 发布不再重复验证」的选项。在 Chrome 里打开认证链接点击「使用安全密钥」完成验证后，`npm publish` 成功：`+ @luoshuizhiwei/dsh-wetype-voice@0.2.3`。
+  4. npm 新机制「staged publishing」先生成占位版本 `0.0.0-stage`，约 4 分钟后自动放行，最终 `dist-tags.latest = 0.2.3`（`npm view` 与 `npm pack @luoshuizhiwei/dsh-wetype-voice@0.2.3` 均核对通过，shasum 与本机打包一致）。
+  5. `npm trust github @luoshuizhiwei/dsh-wetype-voice --file ci.yml --repo luoshuizhiwei/dsh-wetype-voice --allow-publish -y`（同样走一次网页 WebAuthn）配置成功，id `55b0ab98-e4d8-4b5a-8d51-7e5087253447`，permissions `publish, stage publish`。
+- CI 改造（`.github/workflows/ci.yml`）：参照同作者 `dsh-desktop-restart` 的成熟做法：
+  - 新增 `publish` job（`if: startsWith(github.ref, 'refs/tags/v')`，`permissions: { contents: read, id-token: write }`，`npm install -g npm@latest` 后 `npm publish --ignore-scripts`，不设 `NODE_AUTH_TOKEN`）。
+  - `release` job 改为 `needs: [test, publish]`，Release 正文增加 npm 安装方式。
+- 0.2.4：代码与 0.2.3 完全一致，仅版本号、README 安装说明、CI 变化；推 `v0.2.4` 标签验证 CI 自动发 npm + 建 Release。

@@ -1,16 +1,18 @@
 # CI for @luoshuizhiwei/dsh-wetype-voice
 #
-# 两个阶段：test（每次 push / PR 跑离线测试）、release（推 v* 标签时把 npm 包打成
-# tarball 并创建 GitHub Release，作为「GitHub 通道」的安装来源）。
+# 三个阶段：test（每次 push / PR 跑离线测试）、publish（推 v* 标签时通过
+# npm OIDC Trusted Publishing 发布到 npm）、release（npm 发布成功后打包
+# tarball 并创建 GitHub Release）。
 #
-# 安装方式（DSH 插件管理器原生支持 git 仓库与 tarball 两种来源）：
-#   dsh plugin add github:luoshuizhiwei/dsh-wetype-voice
+# 安装方式：
+#   dsh plugin add @luoshuizhiwei/dsh-wetype-voice                 # npm（推荐）
+#   dsh plugin add github:luoshuizhiwei/dsh-wetype-voice           # git 仓库
 #   dsh plugin add https://github.com/luoshuizhiwei/dsh-wetype-voice/releases/download/v<版本>/dsh-wetype-voice-<版本>.tgz
 #
-# 为什么没有 npm 发布：本机 npm 账号只剩一个只授权给 dsh-desktop-restart 的
-# package-scoped 令牌，新包首次发布需要交互式 2FA 登录；用户决定走 GitHub 通道。
-# 以后若要恢复 npm OIDC 发布，见 docs/verification.md 的说明（先手动发一次首版，
-# 再 `npm trust github`，之后推 v* 标签由 CI 自动发）。
+# npm OIDC 说明：已在 npm 侧为 @luoshuizhiwei/dsh-wetype-voice 配置
+# Trusted Publisher（仓库 luoshuizhiwei/dsh-wetype-voice，工作流 ci.yml，
+# 权限 publish + stage publish）。CI 用 GitHub 的短期 OIDC 令牌换取发布凭证，
+# 仓库里不存 npm token，也不需要手动 OTP。参考同作者的 dsh-desktop-restart。
 name: ci
 
 on:
@@ -40,9 +42,34 @@ jobs:
       - name: Run offline tests
         run: npm test
 
-  release:
+  publish:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write   # OIDC：向 npm 证明「这次发布来自这个仓库」
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Verify release tag matches package version
+        run: node -e 'const p = require("./package.json"); const expected = "v" + p.version; if (process.env.GITHUB_REF_NAME !== expected) { console.error("Expected tag " + expected + ", got " + process.env.GITHUB_REF_NAME); process.exit(1); }'
+
+      - name: Ensure npm supports OIDC (>= 11.5.1)
+        run: npm install -g npm@latest
+
+      # 不设 NODE_AUTH_TOKEN：npm ≥ 11.5.1 在 GitHub Actions OIDC 环境下走短期令牌。
+      - name: Publish to npm (OIDC trusted publishing)
+        run: npm publish --ignore-scripts
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, publish]
     runs-on: ubuntu-latest
     permissions:
       contents: write   # 建 Release 需要写仓库内容
@@ -87,12 +114,16 @@ jobs:
           fi
           {
             printf '%s\n\n' "$note"
-            printf '## 安装（GitHub 通道）\n\n'
+            printf '## 安装\n\n'
             printf '```sh\n'
+            printf '# npm（推荐）：\n'
+            printf 'dsh plugin add @luoshuizhiwei/dsh-wetype-voice\n'
+            printf '# GitHub 仓库：\n'
             printf 'dsh plugin add github:luoshuizhiwei/dsh-wetype-voice\n'
-            printf '# 或固定到本版本：\n'
+            printf '# 或固定到本版本的 tarball：\n'
             printf 'dsh plugin add https://github.com/%s/releases/download/%s/%s\n' "$GITHUB_REPOSITORY" "$tag" "$asset"
             printf '```\n\n'
+            printf '也可以在 npm 页面查看：https://www.npmjs.com/package/@luoshuizhiwei/dsh-wetype-voice\n\n'
             printf '安装或升级后请**完整退出并重新打开 DSH**。\n\n'
             printf '**Full Changelog**: https://github.com/%s/compare/%s...%s\n' "$GITHUB_REPOSITORY" "${prev:-$tag}" "$tag"
           } > release-notes.md

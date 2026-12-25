@@ -30,7 +30,7 @@ DSH's built-in voice input uses a local SenseVoice model that has to be download
 6. **Your caret position is kept**: put the caret at the start, the middle, or on a new line of the draft, then click the mic — dictated text is inserted there, it does not jump to the end or fall back to the previous line.
 7. **The caret is guarded while dictating**: if you click elsewhere on the page, move the caret out of the editor, or switch windows mid-dictation, the plugin pulls focus and the caret back to where you started, so WeType keeps streaming text straight into the draft — it no longer buffers the whole dictation in its own window and dumps it back on finish (which caused overlapping text). Moving the caret *inside* the editor during dictation is respected. The plugin never steals focus while another application is in front; focus is restored as soon as you return to DSH.
 
-### When the model asks you to choose (the \Other\ free-text answer)
+### When the model asks you to choose (the "Other" free-text answer)
 
 When a question card replaces the composer bar, the normal microphone is hidden. The plugin portals a small microphone into the right side of the card's answer textarea: click it to dictate into that field with WeType; finish by clicking DSH's 完成 or the small mic (it **never auto-sends the answer** — the card's own Submit / Next button decides). Ctrl+Shift+D works here too.
 
@@ -43,7 +43,17 @@ When a question card replaces the composer bar, the normal microphone is hidden.
 
 ## Installation
 
-**Via GitHub** (the DSH plugin manager accepts git repositories and tarballs):
+**Via npm (recommended)**:
+
+```sh
+dsh plugin add @luoshuizhiwei/dsh-wetype-voice
+# Pin a specific version:
+dsh plugin add @luoshuizhiwei/dsh-wetype-voice@0.2.4
+```
+
+Package page: https://www.npmjs.com/package/@luoshuizhiwei/dsh-wetype-voice (you can also enter `@luoshuizhiwei/dsh-wetype-voice` in Plugins → Add plugin).
+
+**Via GitHub** (the DSH plugin manager also accepts git repositories and tarballs):
 
 ```sh
 dsh plugin add github:luoshuizhiwei/dsh-wetype-voice
@@ -117,6 +127,7 @@ Based on ideas and code from [shimiei/dsh-wetype-voice](https://github.com/shimi
 - 0.2.1: auto-send only fires on DSH's own 完成 button (WeType's 完成 / silence finish / mic toggle never send); a microphone is added to the answer textarea of ask-user question cards (the "Other" free-text answer); the mic no longer keeps a hover tint after finishing.
 - 0.2.2: clicking the mic no longer moves the caret to the end — the caret position you set (start, middle, new line) is preserved and dictated text is inserted there; fixed text landing at the end of the previous line after a line break.
 - 0.2.3: the composer's focus and caret are guarded for the whole dictation — clicking elsewhere, moving the caret out, or switching windows mid-dictation pulls focus and the caret back to where dictation started, so WeType keeps streaming into the draft instead of buffering the whole utterance and dumping it back on finish (overlapping text); the plugin never steals focus while another app is in front and restores the caret as soon as DSH is back.
+- 0.2.4: published to npm (`dsh plugin add @luoshuizhiwei/dsh-wetype-voice`) with GitHub Actions OIDC trusted publishing; same code as 0.2.3.
 - Package name and client module id changed to `@luoshuizhiwei/dsh-wetype-voice`; the config page uses a package-scoped key.
 
 Upstream copyright and license are retained in `LICENSE` and `NOTICE.md`. Not an official Tencent/WeChat or DeepSeek project.

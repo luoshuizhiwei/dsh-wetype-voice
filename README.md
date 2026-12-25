@@ -43,7 +43,17 @@ DSH 自带的语音输入走本地 SenseVoice 模型，要单独下载模型；�
 
 ## 安装
 
-**通过 GitHub 安装**（DSH 插件管理器支持 git 仓库和 tarball 两种来源）：
+**通过 npm 安装（推荐）**：
+
+```sh
+dsh plugin add @luoshuizhiwei/dsh-wetype-voice
+# 固定到指定版本：
+dsh plugin add @luoshuizhiwei/dsh-wetype-voice@0.2.4
+```
+
+包地址：https://www.npmjs.com/package/@luoshuizhiwei/dsh-wetype-voice 。在「插件 → 添加插件」里也可以填 `@luoshuizhiwei/dsh-wetype-voice`。
+
+**通过 GitHub 安装**（DSH 插件管理器也支持 git 仓库和 tarball 两种来源）：
 
 ```sh
 dsh plugin add github:luoshuizhiwei/dsh-wetype-voice
@@ -117,6 +127,7 @@ dsh plugin add github:luoshuizhiwei/dsh-wetype-voice
 - 0.2.1：自动发送改为只在点 DSH「完成」按钮时触发（点微信输入法自己的「完成」/静音收尾/再点麦克风都不发送）；提问卡片（选择题「其他」）的回答输入框增加语音麦克风；修复点完成后麦克风按钮残留悬停底色。
 - 0.2.2：修复点击语音输入时光标跳到末尾（现在保留你放光标的位置，在草稿开头/中间/新换行处开始听写文字就插在那里）；修复换行后听写文字又回到上一行末尾的问题。
 - 0.2.3：听写全程守住输入框的焦点和光标位置——中途鼠标点了别处、光标离开输入框、或切到微信输入法窗口再回来，都会自动把焦点和光标放回原处，微信输入法继续把文字写进草稿，不再出现它把整段话攒起来、结束时整段倒回造成文字重叠；也不会在你切到别的应用时抢焦点（切回 DSH 立刻恢复）。
+- 0.2.4：正式上架 npm（`dsh plugin add @luoshuizhiwei/dsh-wetype-voice`），配置 GitHub Actions OIDC 自动发布到 npm；代码与 0.2.3 一致。
 - 包名与客户端模块 id 改为 `@luoshuizhiwei/dsh-wetype-voice`；插件配置页使用独立的包作用域 key，避免与上游冲突。
 
 上游版权与许可见 `LICENSE` 与 `NOTICE.md`。不是腾讯 / 微信或 DeepSeek 官方项目。
