@@ -298,3 +298,8 @@
   - 浅色（`emulateMedia colorScheme:light`）：`rgb(255,255,255)` 字 / `rgb(15,17,21)` 底，正常。截图 `evidence/round11-042-done-pill-light.png`。
   - 临时 profile 已删除。
 - 版本：`package.json` → `0.2.6`；README 中英文更新固定版本号与更新日志。
+
+### 补充：发布与桌面版重启确认（2026-12-27 23:50 +08）
+
+- 提交 `2579b23`（fix(ui): ... release 0.2.6），标签 `v0.2.6`；CI（run 52132384406）六档测试 + publish + release 全绿；npm `latest` = 0.2.6（23:48 可见），GitHub Release v0.2.6 带 `dsh-wetype-voice-0.2.6.tgz`。
+- 桌面版（0.4.0-rc.1，主进程 15052 → 新 49420）用脱离进程树的计划任务脚本重启（不带 /T 结束 Electron 主进程，端口释放后重拉；日志 `evidence/round11-desktop-restart.log`），新宿主端口 55345。重启后 `plugin_manager list_plugins`：`include:wetype-voice` enabled=true、fiberPhase=active；官方 5 条语音条目仍为 disabled。会话由 session-auto-resume 续上。
