@@ -48,7 +48,7 @@ When a question card replaces the composer bar, the normal microphone is hidden.
 ```sh
 dsh plugin add @luoshuizhiwei/dsh-wetype-voice
 # Pin a specific version:
-dsh plugin add @luoshuizhiwei/dsh-wetype-voice@0.2.5
+dsh plugin add @luoshuizhiwei/dsh-wetype-voice@0.2.6
 ```
 
 Package page: https://www.npmjs.com/package/@luoshuizhiwei/dsh-wetype-voice (you can also enter `@luoshuizhiwei/dsh-wetype-voice` in Plugins → Add plugin).
@@ -131,6 +131,7 @@ Based on ideas and code from [shimiei/dsh-wetype-voice](https://github.com/shimi
 - 0.2.3: the composer's focus and caret are guarded for the whole dictation — clicking elsewhere, moving the caret out, or switching windows mid-dictation pulls focus and the caret back to where dictation started, so WeType keeps streaming into the draft instead of buffering the whole utterance and dumping it back on finish (overlapping text); the plugin never steals focus while another app is in front and restores the caret as soon as DSH is back.
 - 0.2.4: published to npm (`dsh plugin add @luoshuizhiwei/dsh-wetype-voice`) with GitHub Actions OIDC trusted publishing; same code as 0.2.3.
 - 0.2.5: DSH 0.4.0-rc.1 support — `engines.dsh` widened to `^0.3.0-rc.4 || >=0.4.0-rc.1 <0.5.0-0`; the slots, services and route APIs it uses were re-checked on 0.4.0-rc.1 and tested; same code as 0.2.4.
+- 0.2.6: fixed the 完成 (finish) pill in the dictation row being white text on a near-white pill in dark themes (now uses the host's paired primary fill / foreground tokens; the config page's 保存 primary button too); the question-card error toast now uses the same adaptive background.
 - Package name and client module id changed to `@luoshuizhiwei/dsh-wetype-voice`; the config page uses a package-scoped key.
 
 ## Releasing (for maintainers)

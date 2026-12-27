@@ -48,7 +48,7 @@ DSH 自带的语音输入走本地 SenseVoice 模型，要单独下载模型；�
 ```sh
 dsh plugin add @luoshuizhiwei/dsh-wetype-voice
 # 固定到指定版本：
-dsh plugin add @luoshuizhiwei/dsh-wetype-voice@0.2.5
+dsh plugin add @luoshuizhiwei/dsh-wetype-voice@0.2.6
 ```
 
 包地址：https://www.npmjs.com/package/@luoshuizhiwei/dsh-wetype-voice 。在「插件 → 添加插件」里也可以填 `@luoshuizhiwei/dsh-wetype-voice`。
@@ -131,6 +131,7 @@ dsh plugin add github:luoshuizhiwei/dsh-wetype-voice
 - 0.2.3：听写全程守住输入框的焦点和光标位置——中途鼠标点了别处、光标离开输入框、或切到微信输入法窗口再回来，都会自动把焦点和光标放回原处，微信输入法继续把文字写进草稿，不再出现它把整段话攒起来、结束时整段倒回造成文字重叠；也不会在你切到别的应用时抢焦点（切回 DSH 立刻恢复）。
 - 0.2.4：正式上架 npm（`dsh plugin add @luoshuizhiwei/dsh-wetype-voice`），配置 GitHub Actions OIDC 自动发布到 npm；代码与 0.2.3 一致。
 - 0.2.5：适配 DSH 0.4.0-rc.1——`engines.dsh` 扩为 `^0.3.0-rc.4 || >=0.4.0-rc.1 <0.5.0-0`，在 0.4.0-rc.1 上重新核对用到的槽位 / 服务 / 路由接口并实测；代码与 0.2.4 一致。
+- 0.2.6：修复深色主题下听写状态行的「完成」按钮变成白底白字、看不见字的问题（改用宿主主按钮成对的填充色 / 前景色 token，配置页的「保存」主按钮同样修好）；提问卡片错误气泡改用同一套自适应底色。
 
 ## 发版（给维护者）
 

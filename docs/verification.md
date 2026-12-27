@@ -280,3 +280,21 @@
 
 - 桌面版加载的是 `link:E:/AgentWork/DSH/wetype-voice-20261219/package`（即 0.2.5）。重启后 `plugin_manager list_plugins` 里出现 `include:wetype-voice`（enabled=true，fiberPhase=active），同时官方 5 条语音条目（`speech-to-text`、`speech-to-text-sensevoice`、`speech-to-text-deepseek`、`api-speech-to-text`、`ui-voice-input`）变为 enabled=false——说明本插件的 bundle patch 生效，插件不再被兼容性预检跳过。
 - 重启方式：当时 dsh-desktop-restart 的 HTTP 路由需要登录凭据、手工 handoff 又被 helper 的进程祖先校验拒绝，最终用一个脱离宿主进程树的计划任务脚本结束 Electron 主进程（不带 /T）并在端口释放后重新拉起 `DeepSeek Harness.exe`；新宿主端口 53034，会话由 session-auto-resume 续上。计划任务已删除。
+
+---
+
+## 11. 0.2.6：修深色主题下「完成」按钮白底白字（2026-12-27 晚）
+
+- 用户反馈（附两张实机截图：说话中 / 完成后）：听写状态行正常展开、文字正常落进草稿，但右边的「完成」按钮是一颗**空白的白色药丸**，看不到字。用户原话「之前修复的还没有完成啊」。
+- 根因：`client.js` 里 `.dsh-wetype-pill` 写死了 `color:#fff`，背景用 `var(--dsw-alias-brand-primary,#4d6bfe)`。DSH 0.3 / 0.4 的新主题里 `--dsw-alias-brand-primary` 已不是蓝色强调色，而是**中性主色**：浅色主题 = `--dsw-static-neutral-bluish-1000`（#0f1115），深色主题 = `--dsw-static-neutral-bluish-50`（#f9fafb）→ 深色主题下白字落在近白底上，字看不见。官方主按钮（`dsh-client-ui-primitives` 的 `Button primary`）用的是成对 token：背景 `--dsw-alias-button-primary-fill`、前景 `--dsw-alias-label-primary-foreground`。核对 `@deepseek-ai/dsh-client-ui-theme@0.3.0-rc.4` 与 0.4.0-rc.1 的应用内 bundle：两版都已有这两个 token（以及 `--dsw-alias-button-primary-hover`），映射相同，所以这个缺陷在 0.3.0-rc.4 深色主题下就已存在（旧证据图 `evidence/ui-listening-with-draft-text.png` 是 0.2.0 旧主题的灰底白字，所以当时看得见）。
+- 同类问题：配置页的「保存」主按钮也是 `background: TOKEN.accent; color:#fff`，深色主题同样白底白字；提问卡片错误气泡写死 `background:#2a2a2b` + 自适应的 `TOKEN.text`，浅色主题下是深字落深底。
+- 修复（`client.js`，无接口变化）：
+  - `TOKEN` 新增 `accentFill: var(--dsw-alias-button-primary-fill, var(--dsw-alias-brand-primary, #4d6bfe))` 与 `onAccent: var(--dsw-alias-label-primary-foreground, var(--dsw-alias-label-primary-inverted, #fff))`；`PRIMARY_BUTTON_STYLE` 改用这两个。
+  - `.dsh-wetype-pill` 的 `background` / `color` 改用 `--dsw-alias-button-primary-fill` / `--dsw-alias-label-primary-foreground`（后者带 `--dsw-alias-label-primary-inverted`、`#fff` 兜底）。
+  - 提问卡片错误气泡的底色改成与主错误气泡一致：`TOKEN.base === "transparent" ? "#2a2a2b" : TOKEN.base`，文字 `TOKEN.text` 随主题自适应。
+- 回归测试：`tests/button-autosend.mjs` 新增第 11 项——注入的 CSS 里 `.dsh-wetype-pill` 必须用 `--dsw-alias-button-primary-fill` 作背景、`--dsw-alias-label-primary-foreground` 作前景且不得 `color:#fff`；配置页「保存」按钮的 style 必须用同一对 token。`npm test` 六套全 PASS。
+- 真机（隔离）验证：`npx @deepseek-ai/dsh@0.4.0-rc.1` 临时 web profile（`wetype-test-042`，端口 3099，装本地 link 包 0.2.6），无头 Chrome、`colorScheme: dark`，只拦截 `/wetype/api` 的 `trigger` / `state` 返回 `listening:true` 以进入听写状态行（不真的按键，不碰微信输入法）。读回计算样式：
+  - 深色：`完成` = `rgb(15,17,21)` 字 / `rgb(249,250,251)` 底，对比度 18.08，按钮 48×28；截图 `evidence/round11-042-done-pill-dark.png`、`evidence/round11-042-done-pill-dark-crop.png`。
+  - 浅色（`emulateMedia colorScheme:light`）：`rgb(255,255,255)` 字 / `rgb(15,17,21)` 底，正常。截图 `evidence/round11-042-done-pill-light.png`。
+  - 临时 profile 已删除。
+- 版本：`package.json` → `0.2.6`；README 中英文更新固定版本号与更新日志。

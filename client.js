@@ -473,6 +473,11 @@ window.__ModuleLoader__.load({
 			text: "var(--dsw-alias-label-primary, currentColor)",
 			textSecondary: "var(--dsw-alias-label-secondary, currentColor)",
 			accent: "var(--dsw-alias-brand-primary, #4d6bfe)",
+			// Paired fill/foreground tokens of the host's primary button. In DSH 0.4 the
+			// bare brand-primary flips to a near-white accent in dark themes, so white
+			// text on it is invisible; the official Button uses exactly this pair.
+			accentFill: "var(--dsw-alias-button-primary-fill, var(--dsw-alias-brand-primary, #4d6bfe))",
+			onAccent: "var(--dsw-alias-label-primary-foreground, var(--dsw-alias-label-primary-inverted, #fff))",
 			error: "var(--dsw-alias-state-error-primary, #e5484d)",
 			success: "var(--dsw-alias-state-success-primary, #12805c)",
 			warn: "var(--dsw-alias-state-warn-primary, #d97706)",
@@ -505,7 +510,7 @@ window.__ModuleLoader__.load({
 					`.${ROUND_CLASS}{border-radius:999px;border:none;padding:0;display:inline-flex;align-items:center;justify-content:center;flex:none;background:var(--dsw-specific-selector,transparent);color:var(--dsw-alias-label-primary,currentColor);cursor:pointer;transition:background .15s ease,opacity .15s ease}`,
 					`.${ROUND_CLASS}:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-solid,rgba(127,127,127,.14))}`,
 					`.${ROUND_CLASS}:disabled{opacity:.45;cursor:default}`,
-					".dsh-wetype-pill{border-radius:999px;border:none;padding:0 12px;height:28px;display:inline-flex;align-items:center;justify-content:center;flex:none;font:inherit;font-size:12px;font-weight:600;cursor:pointer;color:#fff;background:var(--dsw-alias-brand-primary,#4d6bfe);transition:opacity .15s ease}",
+					".dsh-wetype-pill{border-radius:999px;border:none;padding:0 12px;height:28px;display:inline-flex;align-items:center;justify-content:center;flex:none;font:inherit;font-size:12px;font-weight:600;cursor:pointer;color:var(--dsw-alias-label-primary-foreground,var(--dsw-alias-label-primary-inverted,#fff));background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary,#4d6bfe));transition:opacity .15s ease}",
 					".dsh-wetype-pill:hover:not(:disabled){opacity:.88}",
 					".dsh-wetype-pill:disabled{opacity:.45;cursor:default}",
 					`.${HOVER_CLASS}:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#4d6bfe);outline-offset:1px}`,
@@ -1067,7 +1072,7 @@ window.__ModuleLoader__.load({
 				style: {
 					position: "fixed", left: (toastPos ? toastPos.left : 16) + "px", top: (toastPos ? toastPos.top : 16) + "px",
 					zIndex: 9999, maxWidth: 320, width: "max-content", padding: "8px 10px", borderRadius: 10,
-					background: "#2a2a2b", color: TOKEN.text, fontSize: 12, lineHeight: 1.5,
+					background: TOKEN.base === "transparent" ? "#2a2a2b" : TOKEN.base, color: TOKEN.text, fontSize: 12, lineHeight: 1.5,
 					border: "1px solid " + TOKEN.strongBorder, boxShadow: "0 6px 20px rgba(0,0,0,.28)",
 				},
 			}, message), document.body) : null;
@@ -1118,7 +1123,7 @@ window.__ModuleLoader__.load({
 			border: "1px solid " + TOKEN.border, background: "transparent", color: TOKEN.text, cursor: "pointer",
 		};
 		const PRIMARY_BUTTON_STYLE = {
-			...BUTTON_STYLE, border: "1px solid transparent", background: TOKEN.accent, color: "#fff", fontWeight: 600,
+			...BUTTON_STYLE, border: "1px solid transparent", background: TOKEN.accentFill, color: TOKEN.onAccent, fontWeight: 600,
 		};
 
 		function Note(props) {

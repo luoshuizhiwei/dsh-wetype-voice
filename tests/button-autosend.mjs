@@ -330,4 +330,29 @@ const listenOnce = [{ ok: true, listening: true, wasListening: false }, { ok: tr
   runtime.dispose()
 }
 
+// 11. Theme contrast (DSH 0.4.0-rc.1): in dark themes --dsw-alias-brand-primary is the
+//     near-white primary fill. The 完成 pill and the config page's primary button must
+//     use the host's paired fill/foreground tokens instead of white text on bare accent.
+{
+  const rule = (styleNode.textContent.match(/\.dsh-wetype-pill\{[^}]+\}/) || [''])[0]
+  assert.ok(rule, 'pill rule injected')
+  assert.match(rule, /background:var\(--dsw-alias-button-primary-fill/, 'pill fill follows the host primary button fill')
+  assert.match(rule, /color:var\(--dsw-alias-label-primary-foreground/, 'pill label uses the matching foreground token')
+  assert.doesNotMatch(rule, /color:#fff/, 'no hard-coded white pill label')
+
+  runtime = createRuntime()
+  active = runtime
+  hostReply = () => status({ autoSend: false })
+  runtime.mount(exports.WeTypeConfigForm, { view: undefined })
+  await sleep(80)
+  runtime.rerender()
+  await sleep(30)
+  const save = findAll(runtime.tree, (n) => n.type === 'button' && textOf(n) === '保存')[0]
+  assert.ok(save, 'save button rendered')
+  assert.match(String(save.props.style.background), /--dsw-alias-button-primary-fill/, 'primary button uses the host primary fill')
+  assert.match(String(save.props.style.color), /^var\(--dsw-alias-label-primary-foreground/, 'primary button label prefers the paired foreground token (the #fff is only a last-resort fallback)')
+  console.log('ok theme tokens: pill and primary button follow the host fill/foreground pair')
+  runtime.dispose()
+}
+
 console.log('BUTTON AUTOSEND PASSED')
