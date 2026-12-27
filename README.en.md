@@ -48,7 +48,7 @@ When a question card replaces the composer bar, the normal microphone is hidden.
 ```sh
 dsh plugin add @luoshuizhiwei/dsh-wetype-voice
 # Pin a specific version:
-dsh plugin add @luoshuizhiwei/dsh-wetype-voice@0.2.4
+dsh plugin add @luoshuizhiwei/dsh-wetype-voice@0.2.5
 ```
 
 Package page: https://www.npmjs.com/package/@luoshuizhiwei/dsh-wetype-voice (you can also enter `@luoshuizhiwei/dsh-wetype-voice` in Plugins → Add plugin).
@@ -62,6 +62,8 @@ dsh plugin add github:luoshuizhiwei/dsh-wetype-voice
 You can also paste https://github.com/luoshuizhiwei/dsh-wetype-voice into Plugins → Add plugin, or download dsh-wetype-voice-<version>.tgz from [Releases](https://github.com/luoshuizhiwei/dsh-wetype-voice/releases) and enter its full path there.
 
 After installing or updating, **fully quit and reopen DSH** so the UI and the host load the same version.
+
+Supported DSH versions: tested on `0.3.0-rc.4` and `0.4.0-rc.1`; `engines.dsh` is `^0.3.0-rc.4 || >=0.4.0-rc.1 <0.5.0-0`. If the Plugins page reports an incompatibility after a DSH upgrade, check npm for a newer release (0.2.5 adds 0.4.0-rc.1 support).
 
 Once enabled, this plugin's bundle patch disables the five official voice-input rows (mic button, speech service, SenseVoice, DeepSeek speech provider, HTTP speech API). **Disabling this plugin under "Plugins" restores the official voice input**; your `speech-to-text.defaultProvider` setting is left untouched.
 
@@ -128,6 +130,7 @@ Based on ideas and code from [shimiei/dsh-wetype-voice](https://github.com/shimi
 - 0.2.2: clicking the mic no longer moves the caret to the end — the caret position you set (start, middle, new line) is preserved and dictated text is inserted there; fixed text landing at the end of the previous line after a line break.
 - 0.2.3: the composer's focus and caret are guarded for the whole dictation — clicking elsewhere, moving the caret out, or switching windows mid-dictation pulls focus and the caret back to where dictation started, so WeType keeps streaming into the draft instead of buffering the whole utterance and dumping it back on finish (overlapping text); the plugin never steals focus while another app is in front and restores the caret as soon as DSH is back.
 - 0.2.4: published to npm (`dsh plugin add @luoshuizhiwei/dsh-wetype-voice`) with GitHub Actions OIDC trusted publishing; same code as 0.2.3.
+- 0.2.5: DSH 0.4.0-rc.1 support — `engines.dsh` widened to `^0.3.0-rc.4 || >=0.4.0-rc.1 <0.5.0-0`; the slots, services and route APIs it uses were re-checked on 0.4.0-rc.1 and tested; same code as 0.2.4.
 - Package name and client module id changed to `@luoshuizhiwei/dsh-wetype-voice`; the config page uses a package-scoped key.
 
 ## Releasing (for maintainers)

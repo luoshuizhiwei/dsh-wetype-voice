@@ -252,3 +252,26 @@
 - 手动在 GitHub 网页点「Publish release」→ 触发 `test`（checkout `github.event.release.tag_name`）→ `publish`（校验标签 `v<version>` 与 `package.json` 一致，用 `npm view <pkg>@<ver>` 检查该版本是否已在 npm 上，已在则跳过发布，避免重复发版失败；不在则用 OIDC 发布）。
 - `release` job 只在 `github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')` 时跑，避免在手动建的 Release 上重复建 Release 或覆盖其正文。
 - 注意：GitHub 的 OIDC Trusted Publishing 信任配置不绑定事件类型，只绑定仓库、工作流文件 `ci.yml`（以及可选环境），所以 `release` 事件触发同样能过 npm OIDC 认证。
+
+---
+
+## 10. 0.2.5：适配 DSH 0.4.0-rc.1（2026-12-27）
+
+- 起因：DSH Desktop 自动升级到 `0.4.0-rc.1` 后，插件页显示「不兼容」。原因是 `package.json` 的 `engines.dsh` 还是 `^0.3.0-rc.4`，0.4.0-rc.1 的 app-boot 在启动预检（`evaluatePluginCompatibility` → `prepareProfileEntries`）里把这个 bundle 跳过：`plugin_manager` 里 `include:wetype-voice` 不在加载清单里，官方语音输入 5 条（`ui-voice-input`、`speech-to-text`、`speech-to-text-sensevoice`、`speech-to-text-deepseek`、`api-speech-to-text`）仍是启用状态。
+- 改动：只改 `package.json` 的 `engines.dsh` → `^0.3.0-rc.4 || >=0.4.0-rc.1 <0.5.0-0`，`version` → `0.2.5`；README 中英文各补一句兼容版本说明与 0.2.5 条目。宿主与客户端代码未改（0.2.4 的代码在 0.4.0-rc.1 上直接可用）。
+- 静态核对（0.4.0-rc.1 的 app.asar）：
+  - `conversation.input.activity` 槽位仍在，owner props 仍是 `locked` + `onActiveChange`，standardProps 仍含 `useInput`、`inputActions`；
+  - `plugins.row.config`、`shell.overlay` 槽位仍在；`ctx.slots.inject` / `ctx.slots.register` 用法不变；
+  - `shortcuts` 服务（`register({id,label,defaults,regions,modals,resolve})`）与 `pluginNavigation` 仍在；
+  - `webServer.register({kind:'exact',path,auth,handler})` 签名不变；
+  - DOM 钩子 `[data-lexical-editor="true"]`、`[data-question-key] textarea` 仍在；
+  - 官方语音输入的 5 个条目 id 与 0.3.0-rc.4 相同，bundle patch 里的停用项仍能对上。
+- 实机隔离验证（不碰桌面 profile）：用 `npx -y @deepseek-ai/dsh@0.4.0-rc.1` 新建临时 web profile `wetype-test-041`（`--from-default-profile web`，端口 3099），`dsh plugin --profile wetype-test-041 add E:/AgentWork/DSH/wetype-voice-20261219/package` 安装通过（没有被兼容性拒绝），重启后：
+  - 页面 HTML 的 client 清单里出现 `@luoshuizhiwei/dsh-wetype-voice/client.js`（证据 `evidence/round10-041-mic-idle.png`：输入框右下角出现本插件的麦克风按钮）；
+  - `POST /wetype/api {"op":"status"}` 返回 `ok:true`（`expectedExeName:"node.exe"`，`weType.version:"3.0.4.29"`）；
+  - 在无头 Chrome 里点麦克风 → 宿主 `trigger` 返回 `SKIP: foreground is 'cs2.exe', expected 'node.exe'` → 页面显示「前台不是 DSH 窗口，没有发送快捷键…」的提示气泡（`evidence/round10-041-mic-click-skip.png`），证明 client → host → UI 往返在 0.4.0-rc.1 上正常；
+  - 插件页列出「微信输入法语音」，无「不兼容」字样（`evidence/round10-041-plugins-page.png`）。
+  - 测试 profile 用完已删除。
+- 未在 0.4.0-rc.1 上实机验证的部分：真实微信输入法听写（需要 DSH 在前台且 guard=auto 命中 `DeepSeek Harness.exe`；隔离的 web 实例前台是别的进程，触发被守卫按预期拒绝）、提问卡片小麦克风、自动发送。这些路径代码未改，接口与 DOM 钩子已静态核对存在；桌面版重启后由用户的实际使用确认。
+- 离线测试：`node --check lib/index.js` / `client.js` 通过；`npm test` 六套全 PASS（host-smoke、client-load、button-autosend、question-mic、caret-preserve、caret-guard）。
+- 发版：`git tag v0.2.5 && git push origin v0.2.5` → CI 自动发 npm + 建 Release。
