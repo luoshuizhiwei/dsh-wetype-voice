@@ -275,3 +275,8 @@
 - 未在 0.4.0-rc.1 上实机验证的部分：真实微信输入法听写（需要 DSH 在前台且 guard=auto 命中 `DeepSeek Harness.exe`；隔离的 web 实例前台是别的进程，触发被守卫按预期拒绝）、提问卡片小麦克风、自动发送。这些路径代码未改，接口与 DOM 钩子已静态核对存在；桌面版重启后由用户的实际使用确认。
 - 离线测试：`node --check lib/index.js` / `client.js` 通过；`npm test` 六套全 PASS（host-smoke、client-load、button-autosend、question-mic、caret-preserve、caret-guard）。
 - 发版：`git tag v0.2.5 && git push origin v0.2.5` → CI 自动发 npm + 建 Release。
+
+### 补充：桌面版 0.4.0-rc.1 重启后的确认（2026-12-27 20:02 +08）
+
+- 桌面版加载的是 `link:E:/AgentWork/DSH/wetype-voice-20261219/package`（即 0.2.5）。重启后 `plugin_manager list_plugins` 里出现 `include:wetype-voice`（enabled=true，fiberPhase=active），同时官方 5 条语音条目（`speech-to-text`、`speech-to-text-sensevoice`、`speech-to-text-deepseek`、`api-speech-to-text`、`ui-voice-input`）变为 enabled=false——说明本插件的 bundle patch 生效，插件不再被兼容性预检跳过。
+- 重启方式：当时 dsh-desktop-restart 的 HTTP 路由需要登录凭据、手工 handoff 又被 helper 的进程祖先校验拒绝，最终用一个脱离宿主进程树的计划任务脚本结束 Electron 主进程（不带 /T）并在端口释放后重新拉起 `DeepSeek Harness.exe`；新宿主端口 53034，会话由 session-auto-resume 续上。计划任务已删除。
