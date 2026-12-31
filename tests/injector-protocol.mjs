@@ -133,7 +133,7 @@ if (process.platform !== 'win32') {
       log,
       // Cold Windows PowerShell startup can take longer than a second on a
       // busy CI runner; use a generous READY timeout for the fallback check.
-      timeoutMs: 4000,
+      timeoutMs: 15000,
       shells: ['definitely-not-a-real-shell-xyz', 'powershell'],
     })
     try {
