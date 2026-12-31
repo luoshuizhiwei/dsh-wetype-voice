@@ -46,7 +46,8 @@
 本轮发现并修复的两个问题：
 
 1. **默认快捷键不是本机实际绑定**：把默认 hotkey 改为 lctrl+f1（lib/index.js DEFAULTS、cordis.patch.yml、client.js 默认/占位提示、DETECT_CANDIDATES 首位）。$DSH_HOME/wetype-voice.json 也保存为 lctrl+f1。
-2. **状态探测中文参数经 stdin 乱码**：Node 以 UTF-8 写 STATE|语音，Windows PowerShell 用 OEM 代码页解码，导致 STATE|语音 永远 OK|hidden。修复：injector.js 的 state() 在默认 needle 为「语音」时只发 STATE（不带参数，由注入器内置默认值）；injector.ps1 加 [Console]::InputEncoding = UTF8；同时修掉候选表里无效的 lalt+shift、alt+shift（shift 不是主键）。
+2. **状态探测中文参数经 stdin 乱码**：Node 以 UTF-8 写 STATE|语音，Windows PowerShell 用 OEM 代码页解码，导致 STATE|语音 永远 OK|hidden。修复：injector.js 的 state() 在默认 needle 为「语音」时只发 STATE（不带参数，由注入器内置默认值）；injector.ps1 加 [Console]::InputEncoding = UTF8；同时修掉候选表里无效的 lalt+shift、
+alt+shift（shift 不是主键）。
 
 验证结果：
 
@@ -412,4 +413,4 @@ CI 只跑离线测试，不安装 DSH（避免每个 PR 都拉取 DSH 与网络�
 - 国际化：新增 `src/client/05-i18n.js`（`detectLang` 读 `document.documentElement.lang`，`zh*` 为中文、其他为英文；`T(text, ...args)` 查 `EN_STRINGS` 并替换 `{0}..{n}`；`useLocale()` 用 MutationObserver 监听 `<html lang>`）。`scripts/build-client.mjs` 在构建时把非豁免源文件中的中文字符串/模板字面量及中文拼接前缀自动包装成 `T(...)`，并强制检查每个键都在 `EN_STRINGS` 中（缺失即构建失败）。新增 `tests/i18n.mjs` 覆盖英文下的麦克风标题、听写状态行与字数计时、「Done」「Undo」「N characters inserted」、中英文切换与配置页英文文案。
 - 代码拆分：`client.js` 拆为 `src/client/00-core.js`、`05-i18n.js`、`10-dom-caret.js`、`20-ui-style-dedup.js`、`30-voice-button.js`、`40-question-mic.js`、`50-config-form.js`、`60-apply.js`、`70-exports-tail.js`；`scripts/build-client.mjs` 无外部依赖地拼接（并做 `T()` 包装）输出原格式 `client.js`。拆分当刻验证过：`diff` 确认拆分后与拆分前产物逐字节一致。`package.json` 增加 `"build": "node scripts/build-client.mjs"`，`npm test` 首步跑 `node scripts/build-client.mjs --check`。`tests/button-autosend.mjs` 的 mock runtime `dispose()` 补上执行 effect cleanup（否则会遗留 listening 时钟 interval 使 Node 不退出）。
 - 测试：`npm test`（首步构建同步与翻译完整性检查 + 9 套离线测试：HOST SMOKE / CLIENT LOAD / BUTTON AUTOSEND / QUESTION MIC / CARET PRESERVE / CARET GUARD / AWAY DUPLICATE / INJECTOR PROTOCOL / I18N）全部通过。
-- 发布：版本号改为 `0.2.8`，提交推送 `master` 与标签 `v0.2.8`，由 GitHub Actions（`test` 矩阵 → `publish` OIDC 发 npm → `release` 建 GitHub Release 与 tarball）自动发版；CI run 与 npm latest 结果在推送后核对。
+- 发布结果：版本号 `0.2.8`。首次推标签 run `52995481859` 在 `windows-latest, Node 22` 因冷启动 PowerShell 超过测试设的 4000ms READY 超时失败（`injector-protocol.mjs` 备用 shell 测试），将该测试冷启动超时放宽至 15000ms（提交 `d6b0c79`）后重新打标签 `v0.2.8`；CI run `52995966745` 6 档测试矩阵 + `publish` + `release` 全部通过。已核实 GitHub Release `v0.2.8` 含 `dsh-wetype-voice-0.2.8.tgz`，npm registry 的 `dist-tags.latest` 在异步入库后已变为 `0.2.8`。
