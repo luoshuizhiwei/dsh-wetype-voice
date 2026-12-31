@@ -57,6 +57,24 @@ assert.equal(exports.OVERLAY_SLOT, 'shell.overlay')
 assert.equal(exports.CONFIG_SLOT, 'plugins.row.config')
 assert.equal(exports.CONFIG_KEY, '@luoshuizhiwei/dsh-wetype-voice#wetype-voice')
 assert.equal(exports.ENDPOINT, '/wetype/api')
+for (const helper of ['composerEditor', 'allComposerEditors', 'questionField', 'awayDuplicateFix', 'currentSentencePrefix', 'trackCarets', 'saveCaretsNow', 'rememberedCaret']) {
+  assert.equal(typeof exports[helper], 'function', `exports.${helper} is a function`)
+}
+
+// Pure helpers: sentence-prefix detection and multi-sentence / mid-draft de-duplication.
+assert.equal(exports.currentSentencePrefix('第一句。第二句；第三句'), '第三句')
+assert.equal(exports.currentSentencePrefix('第一行\n第二行'), '第二行')
+assert.equal(exports.currentSentencePrefix('第一句！第二句？第三句!第四句?第五句;第六句'), '第六句')
+assert.equal(exports.currentSentencePrefix('First sentence. Second sentence'), 'Second sentence', 'English ". " is a sentence boundary')
+assert.equal(exports.currentSentencePrefix('3.14'), '3.14', 'a decimal point is not a sentence boundary')
+assert.equal(exports.currentSentencePrefix('The value is 3.14'), 'The value is 3.14', 'a decimal point never splits a sentence')
+assert.equal(exports.awayDuplicateFix('', '你看看你看看我能不能在', '你看看', '你看看'), '你看看我能不能在')
+assert.equal(exports.awayDuplicateFix('今天天气很好。', '今天天气很好。我们去公我们去公园吧。', '我们去公', '我们去公'), '今天天气很好。我们去公园吧。')
+assert.equal(exports.awayDuplicateFix('开头结尾', '开头你好你好吗结尾', '你好', '你好'), '开头你好吗结尾')
+assert.equal(exports.awayDuplicateFix('', '你看看我能不能在', '你看看', '你看看'), null, 'normal continuation is not a duplicate')
+assert.equal(exports.awayDuplicateFix('开头结尾', '开头你好你好吗', '你好', '你好'), null, 'a draft edited elsewhere is never repaired')
+assert.equal(exports.awayDuplicateFix('', '你你', '你', '你'), null, 'a one-character prefix is never guessed away')
+console.log('PURE HELPERS PASSED')
 
 const registrations = []
 const shortcutCalls = []

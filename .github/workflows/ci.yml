@@ -1,13 +1,18 @@
 # CI for @luoshuizhiwei/dsh-wetype-voice
 #
-# 三个阶段：test（每次 push / PR / Release 跑离线测试）、publish（发布到 npm）、
-# release（推 v* 标签时建 GitHub Release；如果是手动在 GitHub 建 Release 触发的，
-# Release 已存在，publish 完成后直接结束）。
+# 三个阶段：test（每次 push / PR / Release 跑离线测试）、publish（发布到 npm；
+# 手动发布 Release 触发时还负责把 tarball 传上这个已存在的 Release）、
+# release（只在推 v* 标签时建 GitHub Release 并上传 tarball；手动在 GitHub 建
+# Release 触发的，Release 已存在，由 publish job 补传资产）。
 #
-# 两种发版方式都会自动发到 npm：
+# 两种发版方式都会自动发到 npm，且对应的 GitHub Release 都带
+# dsh-wetype-voice-<版本>.tgz：
 #   1. 在 GitHub 网页 Releases → Draft a new release → 新建标签 v<版本> → Publish release
 #      （注意 package.json 的 version 必须与标签去掉 v 后一致）
 #   2. 本地推标签：git tag v<版本> && git push origin v<版本>
+#
+# 预发布版本（package.json 的 version 含 "-"，如 0.3.0-rc.1）：
+#   npm publish 用 --tag next（不动 latest），推标签建的 GitHub Release 标为 prerelease。
 #
 # 安装方式：
 #   dsh plugin add @luoshuizhiwei/dsh-wetype-voice                 # npm（推荐）
@@ -56,7 +61,7 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write   # 手动 Release 触发时用 gh release upload 补传 tarball
       id-token: write   # OIDC：向 npm 证明「这次发布来自这个仓库」
     steps:
       - uses: actions/checkout@v4
@@ -91,7 +96,36 @@ jobs:
       # 不设 NODE_AUTH_TOKEN：npm ≥ 11.5.1 在 GitHub Actions OIDC 环境下走短期令牌。
       - name: Publish to npm (OIDC trusted publishing)
         if: steps.check.outputs.skip != 'true'
-        run: npm publish --ignore-scripts
+        run: |
+          ver="$(node -p 'require("./package.json").version')"
+          case "$ver" in
+            *-*) npm publish --ignore-scripts --tag next ;;
+            *) npm publish --ignore-scripts ;;
+          esac
+
+      # 手动发布 Release 的路径：Release 已经存在，publish job 负责把 tarball 传上去
+      # （tag push 路径由下面的 release job 建 Release 并上传）。即使该版本已在 npm
+      # 上（publish 被跳过），也照样补传 tarball。
+      - name: Build tarball
+        if: github.event_name == 'release'
+        run: |
+          npm pack --ignore-scripts
+          mv luoshuizhiwei-dsh-wetype-voice-*.tgz "dsh-wetype-voice-${GITHUB_REF_NAME#v}.tgz"
+          ls -l ./*.tgz
+
+      - name: Upload tarball to the existing GitHub Release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          asset="dsh-wetype-voice-${tag#v}.tgz"
+          # 预发布版本（version 含 "-"）确保 Release 带 prerelease 标记（手动建 Release 时可能没勾）。
+          ver="$(node -p 'require("./package.json").version')"
+          case "$ver" in
+            *-*) gh release edit "$tag" --prerelease ;;
+          esac
+          gh release upload "$tag" "$asset" --clobber
 
   release:
     # 只在「推 v* 标签」时由 CI 建 Release；手动在 GitHub 建的 Release 已存在。
@@ -154,4 +188,10 @@ jobs:
             printf '安装或升级后请**完整退出并重新打开 DSH**。\n\n'
             printf '**Full Changelog**: https://github.com/%s/compare/%s...%s\n' "$GITHUB_REPOSITORY" "${prev:-$tag}" "$tag"
           } > release-notes.md
-          gh release create "$tag" --title "$tag" --notes-file release-notes.md --verify-tag "$asset"
+          # 预发布版本（version 含 "-"）标为 prerelease，避免被当成稳定版推荐给用户。
+          ver="$(node -p 'require("./package.json").version')"
+          case "$ver" in
+            *-*) pre=(--prerelease) ;;
+            *) pre=() ;;
+          esac
+          gh release create "$tag" --title "$tag" --notes-file release-notes.md --verify-tag "${pre[@]}" "$asset"

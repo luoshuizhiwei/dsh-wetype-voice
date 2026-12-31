@@ -75,14 +75,14 @@
 - 另外，在测试文本框里用 `SendInput` 扫描码发送 `a`，微信输入法的候选窗 `WeType.NativeCandidate.*` 变为可见，证明本机 WeType 是活跃输入法、`SendInput` 能到达它；但 `ctrl+win`（短按与按住 1.8 秒）和 `ralt+space` 都没让语音窗可见。
 - 结论：**无法确认微信输入法 PC 版当前启用了语音输入或它的实际快捷键是什么**。插件已正确发送了 `ctrl+win`（Injector 返回 OK），但没有语音窗；需要用户在微信输入法设置里核对。可能原因：语音输入未开启、快捷键被改成了候选表外的组合、或该版本 PC 端语音入口需从状态栏/其他入口触发。
 
-## 4. 未验证（本轮之后仍保留的边界）
+### 3b.1 当时仍未验证的边界（历史）
 
 - **真人对着麦克风说话**：本轮用 System.Speech 合成语音经默认输出设备播放，由微信输入法识别并写入草稿，证明链路通；但没有用真人声/本机默认麦克风（默认输入是虚拟/回环设备）做声学验证。
 - **视觉细节**：已截图看到绿色语音条出现在输入框上方、草稿出现文字；插件配置页（plugins.row.config）的页面呈现、浅/深色主题未截图。
 - **重启插件联合**：只确认 dsh-desktop-restart 仍 active；未做重启联合测试（不建议合并，见 research.md §5）。
 - 微信输入法若升级改动窗口类/标题，状态探测需更新；配置页可改快捷键，但窗口识别逻辑是硬编码的 wetype.* + 标题含「语音」。
 
-## 5. 下一步
+### 3b.2 当时的下一步（历史；第二轮已确认 `lctrl+f1` 并打通端到端）
 
 1. 用户在微信输入法 → 设置 → 语音输入 确认语音输入已开启；在 设置 → 快捷键 → 语音输入 查看实际绑定。
 2. 在 DSH → 插件 → 微信输入法语音 → 配置：点「录入」按实际快捷键，或把实际组合手动填入 `语音快捷键` → 保存 → 试一次。
@@ -129,7 +129,7 @@
 - 仓库布局：`package/` 目录本身即仓库根（`package.json`、`lib/`、`client.js`、`tests/`、`docs/` 同级）；本地安装的 profile 依赖 `link:E:/AgentWork/DSH/wetype-voice-20261219/package` 不变。
 - 测试改为跨平台：`host-smoke.mjs` 在非 Windows 上跳过 PowerShell 注入器相关断言，Windows 上照旧实测；三套测试在系统 Node（v24）下均 PASS，CI 首轮 `ubuntu-latest` / `windows-latest` × Node 20/22/24 六档全绿（run 50464446989）。
 - **安装通道 = GitHub**：`dsh plugin add github:luoshuizhiwei/dsh-wetype-voice`，或 Releases 里的 `dsh-wetype-voice-0.2.0.tgz`（由 CI 在推 `v*` 标签时 `npm pack` 产出）。
-- **npm 未发布**：本机 npm 令牌是只授权给 `@luoshuizhiwei/dsh-desktop-restart` 的 package-scoped token（`bypass_2fa=false`），对未发布的新包 `npm publish` 返回 404，`npm trust github` 返回 E403 要求 2FA；浏览器 `npm login --auth-type=web` 后弹出 Windows 安全中心通行密钥二维码，无法由代理完成。用户决定走 GitHub 通道。以后要上 npm：在浏览器完成一次 `npm login`（或新建可发布的 token）→ 手动 `npm publish --access public` 首发 → `npm trust github @luoshuizhiwei/dsh-wetype-voice --file ci.yml --repo luoshuizhiwei/dsh-wetype-voice --allow-publish` → 之后推 `v*` 标签即可由 CI 的 OIDC 发布（当前 CI 已不含 npm 发布步骤，需要时再恢复）。
+- **npm 未发布**：本机 npm 令牌是只授权给 `@luoshuizhiwei/dsh-desktop-restart` 的 package-scoped token（`bypass_2fa=false`），对未发布的新包 `npm publish` 返回 404，`npm trust github` 返回 E403 要求 2FA；浏览器 `npm login --auth-type=web` 后弹出 Windows 安全中心通行密钥二维码，无法由代理完成。用户决定走 GitHub 通道。以后要上 npm：在浏览器完成一次 `npm login`（或新建可发布的 token）→ 手动 `npm publish --access public` 首发 → `npm trust github @luoshuizhiwei/dsh-wetype-voice --file ci.yml --repo luoshuizhiwei/dsh-wetype-voice --allow-publish` → 之后推 `v*` 标签即可由 CI 的 OIDC 发布。（**后续更新**：2026-12-25 已在 §9 恢复 `publish` job 并配置 OIDC Trusted Publishing；现在推 `v*` 标签与在 GitHub 发布 Release 都会自动发 npm，CI 已包含 npm 发布步骤。）
 - 未随仓库公开：`evidence/`（整屏截图与日志，留在本机）；截图已裁剪到只剩 DSH 窗口内容。
 
 ---
@@ -303,3 +303,113 @@
 
 - 提交 `2579b23`（fix(ui): ... release 0.2.6），标签 `v0.2.6`；CI（run 52132384406）六档测试 + publish + release 全绿；npm `latest` = 0.2.6（23:48 可见），GitHub Release v0.2.6 带 `dsh-wetype-voice-0.2.6.tgz`。
 - 桌面版（0.4.0-rc.1，主进程 15052 → 新 49420）用脱离进程树的计划任务脚本重启（不带 /T 结束 Electron 主进程，端口释放后重拉；日志 `evidence/round11-desktop-restart.log`），新宿主端口 55345。重启后 `plugin_manager list_plugins`：`include:wetype-voice` enabled=true、fiberPhase=active；官方 5 条语音条目仍为 disabled。会话由 session-auto-resume 续上。
+
+---
+
+## 12. 0.2.6 之后（本地开发，未改版本号、未提交、未发布）：切屏造成开头重复上屏
+
+- 用户反馈：听写中切到别的软件窗口（DSH 被切到后台）再切回来继续说完，草稿成了「你看看 + 你看看我能不能…」——切走前已出现的开头被重复了一遍。用户已确认切去的是别的软件窗口。
+- 机制实测（隔离 DSH 0.4.0-rc.1 web，`wetype-test-043`，Chrome CDP `Input.imeSetComposition`，非真实语音）：输入法组合中的「你看看」显示为带虚线临时文字（`composing:true`）；页面切走后浏览器自动 `compositionend` 把它提交为正式文字（`composing:false`，草稿「你看看」）；切回后再发一次以「你看看」开头的整句组合（`你看看我能不能在`）会接在后面 → `你看看你看看我能不能在`。即「浏览器在失焦时提交未完成的组合 + 微信输入法回来又把整句从开头重发」。0.2.3 的光标守护不是唯一原因，也没有防住这个路径（该守护当时只过了组件测试）。
+- 修复（`awayDup` 设置，三档）：
+  - `fix`（默认）：听写结束、回到 idle 后短暂轮询草稿；若听写期间确实发生过窗口 `blur`、且切回时草稿已多出前缀 `P`（≥2 字），而结束后的新增文字恰为 `P + P + 余下内容`，则用 `inputActions.setDraft(原前缀 + 去掉重复一份的文本)` 修正并在麦克风上方提示（`data-wetype-notice="away-duplicate"`）。
+  - `warn`：同样识别，但不改草稿，只提示「草稿没有改动，请手动删掉多出来的一份」。
+  - `off`：不处理。
+  - 安全条件：没发生过真实窗口失焦不触发；`P` 不足 2 字不触发；新增文字不是恰好 `P` 重复不触发（正常续说、只是看起来像叠词的文本都不动）。若开着自动发送且结束时检测到重复，则修正后**不自动发送**，由用户确认再发。
+  - 宿主：`lib/index.js` DEFAULTS `awayDup:'fix'`；`status` 返回该字段；`save` 校验（fix/warn/off）。配置页新增下拉「切到别的软件窗口再回来后出现重复文字时」。
+  - 客户端：`client.js` `hostMeta.awayDup`；`WeTypeVoiceButton` 新增窗口失焦/回焦记录与 idle 后轮询；纯函数 `awayDuplicateFix(before, after, prefix)`；新增 `notice` 状态（非错误提示条，9 秒后消失）。README 中英文配置表与排查条目已更新。
+- 测试：新增 `tests/away-duplicate.mjs`（组件级 mock，5 个场景：fix 去重并提示、warn 只提示不改、无切屏即使文本像重复也不动、切屏但正常续说不改、off 静默）；`tests/host-smoke.mjs` 增加 awayDup 默认值/保存/非法值校验；`npm test` 七套全过。
+- 真实浏览器（隔离 `wetype-test-044`，DSH 0.4.0-rc.1，headless Chrome 深色）：
+  - 修复模式：`你看看` → 切走（合成 `blur` + 第二标签页使组合提交）→ 切回（合成 `focus`）→ 发送整句组合后 DOM 为 `你看看你看看我能不能在` → 点「完成」后 1.5 秒：Lexical 草稿/DOM 为 `你看看我能不能在`，提示「检测到切屏后「你看看」被微信输入法重复上屏，已自动去掉多出来的那一份。」，光标在末尾（offset 8）。截图 `evidence/round12-away-fix-mode.png`（前：`round12-away-before-fix.png`）。
+  - 只提示模式（拦截 status 返回 `awayDup:'warn'`）：完成后草稿保持 `你看看你看看我能不能在`，提示「…（「只提示」模式）：草稿没有改动，请手动删掉多出来的一份。」。截图 `evidence/round12-away-warn-mode.png`。
+  - 说明：这是 Chrome 合成 IME 事件 + 合成 window blur/focus 的验证，不等于真实微信输入法语音；待桌面版（link 本地包）重启后由用户实说复测。
+- 版本：`package.json` 仍为 `0.2.6`（未 bump、未 commit、未 tag、未 push、未发 npm）；等用户试用并同意后再定版本与发布。
+- 本地试用：桌面版已重启加载这份未发布改动（`plugin_manager` 中 `include:wetype-voice` enabled=true、active；日志 `evidence/round12-desktop-restart.log`）。默认 `awayDup: fix`；在插件配置页可切换「只提示」再实测。
+
+---
+
+## 13. 0.2.7（2026-12-30）：自动发送/去重/键盘/多分栏、宿主加固与发布流程
+
+> 本节记录 0.2.7 的本地验证结果。CI 与真实发布路径本轮未运行，仍明确标为未验证，不写成通过。
+
+### 13.1 本轮改动范围
+
+- **客户端（task-1）**：§12 的切屏去重 `awayDup` 随 0.2.7 一起发布；本轮增强——自动发送的结束等待阶段提供可点击的「取消发送」按钮；`maybeAutoSend` 尊重 `awayDup` 三档，检测到切屏重复上屏时绝不提交；`awayDup` 支持多句听写与草稿中间插入（按实际插入段定位重复前缀），并支持英文句号边界（不切小数）；自动发送前等草稿稳定；`finishing` 阶段继续守护光标；展开/收起时做键盘焦点转移、状态文字独立为 live region；多分栏按输入框所属会话/当前焦点定位草稿与光标；提问卡片小麦克风在目标消失/被替换时先通知宿主 `stop` 再停止轮询回到空闲；听写约 3 秒仍无文字时才提示检查微信输入法麦克风设备与音量，文字一出现就立刻收起提示，结束时也补提示；宿主 `BUSY` 显示为温和提示而不是英文错误；配置页显示宿主 `configWarnings`；状态读取失败会明确报错。
+- **宿主（task-2）**：`trigger` 单飞互斥、按当前状态只开/只关、`detect` 与 `trigger` 互斥（忙时返回 `BUSY`）；`detect` 要求已知空闲基线并限制候选数量；注入器子进程代际隔离与命令超时；单 token 快捷键（如 `f1`）解析；`allowProcesses` 统一校验、`guard=list` 空列表拒绝；保存热键前调用 `injector.parse` 预校验（无效键名不写盘）；配置读取校验字段类型/范围并在损坏或非法时返回 `configWarnings`；配置原子写入并在文件损坏时保留备份；`state` 带 `ok` 标记；错误响应不泄露本机路径；可用 `trustedHosts` 显式放行局域网 Host；新增 `tests/injector-protocol.mjs`（Windows 上实测 `PARSE` 协议，非 Windows 跳过）。
+- **发布/平台/文档（task-3）**：`package.json` 版本 `0.2.7`、`os: ["win32"]`、`npm test` 增加第 8 套 `tests/injector-protocol.mjs`；CI 手动发布 Release 也上传 `dsh-wetype-voice-<版本>.tgz`，预发布版本（`version` 含 `-`）发 npm `next` 标签并标 prerelease；中英文 README 更新（安装示例、兼容版本补 `0.4.0-rc.2`、更新日志、实现/测试说明、英文 awayDup 排查）；`docs/optimization.md` 标注 0.2.0 历史行为；`cordis.patch.yml` 删除 `injectMode` 注释里过期的 `both` 说明。
+
+### 13.2 离线测试与 CI
+
+| 检查 | 结果 | 证据 |
+|---|---|---|
+| `npm test`（8 套） | 通过（Node v24.24.0；HOST SMOKE / CLIENT LOAD / BUTTON AUTOSEND / QUESTION MIC / CARET PRESERVE / CARET GUARD / AWAY DUPLICATE / INJECTOR PROTOCOL）；注入器协议测试的 Windows 临时目录清理已加等待与重试，避免 PowerShell 退出时 EPERM | 本轮本地终端输出 |
+| `node --check lib/index.js` / `client.js` / `lib/injector.js` | 通过 | 本轮本地命令输出 |
+| CI 测试矩阵（`ubuntu-latest` / `windows-latest` × Node 20/22/24） | 未运行（本轮未提交/未推送；工作流只做了本地 YAML 静态解析） | 无 run id |
+| 发布路径（推标签或手动 Release） | 未运行 | 无 |
+
+### 13.3 真机验证
+
+环境：DSH 0.4.0-rc.2；微信输入法 3.0.4.29；Windows 11 家庭版 10.0.26300；Node v24.24.0。
+
+| 项 | 结果 | 证据 |
+|---|---|---|
+| 兼容 DSH `0.4.0-rc.2`：插件页无「不兼容」、麦克风按钮出现、`/wetype/api status` 正常 | 运行中宿主已热重载；status 正常（含 `busy` 字段），麦克风按钮可见；插件页未重新打开 | `/wetype/api status` 与本轮 CUA |
+| 点麦克风开始 / 结束，文字进入草稿 | 通过（合成语音；草稿出现「是语音输入，今天天气不错」，测试后已清空，未发送） | 本轮 CUA 可访问性树 |
+| 自动发送：DSH「完成」触发；等待阶段「取消发送」可点并取消本次发送 | 部分通过：3000ms 延迟下点「完成」后焦点到「取消发送」，Enter 在约 1.4s 内取消成功；真实自动提交未测（避免发送测试消息） | 本轮 CUA；组件测试覆盖 submit |
+| 切屏去重 `awayDup`：`fix` / `warn` / `off` 三档 | 未真机复测；组件测试 10 场景通过，§12 有合成浏览器验证 | `npm test`；§12 |
+| 多分栏：在第二个分栏里听写，文字落在当前分栏 | 未真机验证；组件测试覆盖 session 优先级与多 controller | `npm test` |
+| 提问卡片（选择题「其他」）小麦克风 | 未真机验证；组件测试 7 场景通过 | `npm test` |
+| 键盘：展开后焦点在可操作按钮上，可键盘结束 | 部分通过：自动发送取消按钮可用 Enter 激活；听写中停止按钮的键盘激活未单独复测 | 本轮 CUA；组件测试覆盖焦点转移 |
+| 听写约 3 秒无文字时的提示 | 通过（等待约 2s 后停止，界面显示「没有识别到文字：请检查微信输入法的麦克风设备和音量」；后续改为 3 秒并在文字出现时立即收起） | 本轮 CUA 可访问性树；后续调整由组件测试覆盖 |
+
+### 13.4 未验证 / 待确认
+
+- 真实自动提交、真实人声、`awayDup` 三档、多分栏、提问卡片、听写中键盘停止尚未真机复测；对应组件测试已通过。
+- 真实人声（非合成语音）听写：沿用 §3b.1 的边界说明。
+- 预发布发版路径（`npm publish --tag next` + `gh release create --prerelease`）：只做了 YAML 静态检查，未实际触发 CI。
+- 手动 Release 路径的 tarball 补传（`publish` job 的 `contents: write` + `gh release upload`）：只做了 YAML 静态检查，未实际触发 CI。
+- 兼容性冒烟未进 CI（原因见 13.5），只有手动清单。
+
+### 13.5 手动兼容冒烟清单（固定 DSH 版本）
+
+CI 只跑离线测试，不安装 DSH（避免每个 PR 都拉取 DSH 与网络失败造成红叉）。发版前如需确认某个 DSH 版本，在**隔离的临时 profile** 里按下面清单手动冒烟（不碰日常 profile）：
+
+- [ ] `0.3.0-rc.4`：`npx -y @deepseek-ai/dsh@0.3.0-rc.4` 新建临时 web profile（`--from-default-profile web`，端口 3099），`dsh plugin --profile <临时profile> add <本地包路径>` 安装通过（没有「不兼容」）。
+- [ ] 重启临时实例后：插件页列出「微信输入法语音」；输入框右下角出现本插件麦克风按钮。
+- [ ] `POST /wetype/api {"op":"status"}` 返回 `ok:true`；点麦克风能触发（或按预期返回 `SKIP` 前台守卫提示）。
+- [ ] 插件启用后官方语音输入 5 条（`ui-voice-input`、`speech-to-text`、`speech-to-text-sensevoice`、`speech-to-text-deepseek`、`api-speech-to-text`）均为 disabled。
+- [ ] `0.4.0-rc.1`：重复以上 4 步。
+- [ ] `0.4.0-rc.2`：重复以上 4 步。
+- [ ] 测完删除临时 profile（例如 `wetype-test-<版本>`）。
+
+---
+
+## 14. 0.2.7 之后（本地开发，未改版本号、未提交、未发布）：切屏重复带句末标点时未自动去重
+
+- 用户反馈（2026-12-31 23:00，desktop-restart 会话输入框）：听写「有没有注意到解耦啊？」后草稿成了「有没有注意到？有没有注意到解耦啊？」——切屏重复上屏又出现，而且没有自动修正/提示。
+- 现场证据：微信输入法 `voiceInput/67dae798…` 录音 22:59:48.806 创建、22:59:58.050 写完（约 8.9 秒，**一次**听写）；23:00:04 的截图里草稿已是重复的两份；该草稿保存在 Electron Local Storage（`dsh.conversation.session-149e647c-82d7-45b6-a74a-edb2af6572cf`）。23:00:19 开始的第二次录音（`cf45a1e7…`，约 3.9 秒）是之后另一次听写，不产生这段文字。
+- 根因：窗口失焦时微信输入法把已提交的那份收尾成「有没有注意到？」（补了句末问号），回到窗口后又把整句「有没有注意到解耦啊？」从头重发。`currentSentencePrefix('有没有注意到？')` 以句末标点为界、取到空串，`awayDuplicateFix` 的 `prefix.length < 2` 直接返回 null → 既不修正也不提示。复现：`awayDuplicateFix('', '有没有注意到？有没有注意到解耦啊？', '有没有注意到？', '')` 为 `null`。
+- 修复（`client.js`）：
+  - 新增 `SENTENCE_MARK_TAIL` / `SENTENCE_MARK_HEAD` 与 `dictatedSentencePrefix(text)`：先去掉末尾的句读标点（`。！？!?；;，,、：:.…` 及收尾引号/括号）再取当前句；听写中 `capture()` 改用它计算 `prefix`。
+  - `awayDuplicateFix`：`added.startsWith(seen)` 后，把 `seen` 去掉收尾标点得 `seenCore` 并核对 `seenCore.endsWith(prefix)`；`added.slice(seen.length)` 先去掉开头的标点（标点在 capture 之后才到也能识别）；`repaired = seenCore + rest.slice(prefix.length)`（如「有没有注意到？」+「解耦啊？」→「有没有注意到解耦啊？」）。
+  - 旧的 `currentSentencePrefix` 语义不变（`currentSentencePrefix('结束。') === ''`）；新增导出 `dictatedSentencePrefix` 供测试。
+- 测试：`tests/away-duplicate.mjs` 新增 M / N 两组（直接断言 + 组件级 blur/focus 流程）：收尾标点在 capture 前或后都能把「有没有注意到？有没有注意到解耦啊？」修成「有没有注意到解耦啊？」并给出提示；`node --check client.js` 与 `npm test`（8 套）全部通过。
+- 未验证：真实微信输入法人声复测（需桌面版重开加载新客户端后由用户实说）；改动仍未提交、未发版。
+
+---
+
+## 15. 0.2.8（2026-12-31 晚）：字数/计时、撤销、听写记录、提示音、中断提示、外观升级、英文界面、代码拆分与发版
+
+- 用户指令：「你能做哪项就做哪项，能全做就全做」，把清单中的功能项、外观项、收尾项全部落地并发 0.2.8。
+- 新增功能（客户端 `src/client/`）：
+  - 状态行实时显示「已识别 N 字 · M:SS」（`insertedRange` 计算本次插入字数，500ms 计时器刷新，计时器置于 `role=status` 外部并用 `aria-hidden` 避免反复播报）；听写行加入 4 根绿色呼吸波形 CSS 动画，行容器加 180ms 入场过渡。
+  - 「已插入 N 字 · 撤销」：非自动发送、无其他 notice 占用时，听写结束 400ms 后出现，12 秒自动消失；`undoLastDictation` 只在当前草稿与本次结束后完全一致时 `inputActions.setDraft(before)`，否则提示「草稿在听写后又被改过，没有撤销」。
+  - 最近听写记录（宿主 `lib/index.js`）：配置 `history`（默认 `true`），新增 `history` / `historyAdd` / `historyClear` 三个 op；存于 `dirname(overrideFile)/wetype-voice-history.json`（默认 `~/.dsh/wetype-voice-history.json`），最多 20 条、单条最多 1200 字、连续相同文本不重复写、临时文件 + fsync + rename 原子写。自动发送提交前也记录插入文本。配置页显示最近 10 条、复制（`navigator.clipboard.writeText`）、一键清空、开关。
+  - 轻提示音（配置 `sound`，默认 `false`）：WebAudio 懒创建 AudioContext，开始 660→880Hz、结束 440Hz 正弦短音（0.2s、峰值增益 0.05）；异常静默忽略，不影响听写。
+  - 中断提示：听写中监听 `window` 的 `offline` 事件（且初始 `navigator.onLine === false` 也触发）立即显示断网提示并指向微信输入法的「网络异常，语音中断」，且听写结束不被通用空听写提示覆盖；空听写结束的提示改为说明中途断掉可能是网络波动。
+- 外观：
+  - 提示气泡（notice）与错误气泡（`role=alert`）统一为「图标 + 文字 + × 关闭按钮」小卡片，带 160ms 淡入淡出；配置页重排为顶部状态 chip 摘要、基础 / 听写体验 / 最近听写分组、高级设置 `<details>` 折叠。
+  - 浅色主题：用 Chrome `--headless=new --virtual-time-budget=1500` 截取插件真实 `client.js` 内联 CSS 在浅色 token 下的预览图 `docs/images/light-theme-check.png`，核对蓝底白字「完成 / 保存」、绿色成功提示、撤销按钮、状态 chip 对比正常。
+- 国际化：新增 `src/client/05-i18n.js`（`detectLang` 读 `document.documentElement.lang`，`zh*` 为中文、其他为英文；`T(text, ...args)` 查 `EN_STRINGS` 并替换 `{0}..{n}`；`useLocale()` 用 MutationObserver 监听 `<html lang>`）。`scripts/build-client.mjs` 在构建时把非豁免源文件中的中文字符串/模板字面量及中文拼接前缀自动包装成 `T(...)`，并强制检查每个键都在 `EN_STRINGS` 中（缺失即构建失败）。新增 `tests/i18n.mjs` 覆盖英文下的麦克风标题、听写状态行与字数计时、「Done」「Undo」「N characters inserted」、中英文切换与配置页英文文案。
+- 代码拆分：`client.js` 拆为 `src/client/00-core.js`、`05-i18n.js`、`10-dom-caret.js`、`20-ui-style-dedup.js`、`30-voice-button.js`、`40-question-mic.js`、`50-config-form.js`、`60-apply.js`、`70-exports-tail.js`；`scripts/build-client.mjs` 无外部依赖地拼接（并做 `T()` 包装）输出原格式 `client.js`。拆分当刻验证过：`diff` 确认拆分后与拆分前产物逐字节一致。`package.json` 增加 `"build": "node scripts/build-client.mjs"`，`npm test` 首步跑 `node scripts/build-client.mjs --check`。`tests/button-autosend.mjs` 的 mock runtime `dispose()` 补上执行 effect cleanup（否则会遗留 listening 时钟 interval 使 Node 不退出）。
+- 测试：`npm test`（首步构建同步与翻译完整性检查 + 9 套离线测试：HOST SMOKE / CLIENT LOAD / BUTTON AUTOSEND / QUESTION MIC / CARET PRESERVE / CARET GUARD / AWAY DUPLICATE / INJECTOR PROTOCOL / I18N）全部通过。
+- 发布：版本号改为 `0.2.8`，提交推送 `master` 与标签 `v0.2.8`，由 GitHub Actions（`test` 矩阵 → `publish` OIDC 发 npm → `release` 建 GitHub Release 与 tarball）自动发版；CI run 与 npm latest 结果在推送后核对。

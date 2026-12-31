@@ -27,17 +27,36 @@ const selection = {
   rangeCount: 0, anchorNode: null, focusNode: null,
   removeAllRanges() { selectionCalls += 1 },
   addRange() { selectionCalls += 1 },
+  getRangeAt() { return { cloneRange: () => ({ kind: 'range' }) } },
 }
+// Multi-pane (DSH 0.4) DOM additions; empty arrays keep the legacy single-composer
+// behaviour used by tests 1-3 above.
+let sessionRoots = []
+let composerInputs = []
+let questionAreas = []
 const document = {
   activeElement,
   getElementById: () => null,
   createElement: () => styleNode,
   head: { appendChild() {} },
   body: {},
-  querySelector(selector) { return selector === '[data-lexical-editor="true"]' ? editable : null },
+  querySelector(selector) {
+    if (selector === '[data-lexical-editor="true"]') {
+      if (sessionRoots.length > 0) return sessionRoots[0].lexical || null
+      return editable
+    }
+    if (selector === '[data-composer-input]') return composerInputs[0] || null
+    return null
+  },
   querySelectorAll(selector) {
-    if (selector === '[contenteditable="true"]') return [editable]
-    if (selector === '[data-question-key] textarea') return []
+    if (selector === '[data-composer-session]') return sessionRoots.map((s) => s.node)
+    if (selector === '[data-lexical-editor="true"]') {
+      if (sessionRoots.length > 0) return sessionRoots.map((s) => s.lexical).filter(Boolean)
+      return []
+    }
+    if (selector === '[data-composer-input]') return composerInputs.slice()
+    if (selector === '[contenteditable="true"]') return sessionRoots.length > 0 ? [] : [editable]
+    if (selector === '[data-question-key] textarea') return questionAreas.slice()
     return []
   },
   createRange() { rangeCalls += 1; return { selectNodeContents() {}, collapse() {} } },
@@ -46,6 +65,7 @@ const document = {
 Object.defineProperty(document, 'activeElement', { get: () => activeElement })
 
 const windowListeners = new Map()
+let hostTriggerCalls = 0
 const sandbox = {
   window: {
     __ModuleLoader__: { load(d) { definition = d } },
@@ -57,6 +77,7 @@ const sandbox = {
   document, console, setTimeout, clearTimeout, setInterval, clearInterval, AbortController, URL,
   fetch: async (url, init) => {
     const body = JSON.parse(init.body)
+    if (body.op === 'trigger') hostTriggerCalls += 1
     const reply = body.op === 'trigger' ? { ok: true, listening: true, wasListening: false } : { ok: true, op: 'state', listening: false }
     return { ok: true, text: async () => JSON.stringify(reply) }
   },
@@ -69,6 +90,7 @@ function createRuntime() {
   const rerender = () => { if (pending) return; pending = true; setTimeout(() => { pending = false; render() }, 0) }
   const render = () => {
     idx = 0
+    active.react = react
     tree = renderFn(props)
     for (let i = 0; i < effects.length; i += 1) {
       const e = effects[i]; if (!e || !e.fn) continue
@@ -82,21 +104,24 @@ function createRuntime() {
     createElement: (type, p, ...children) => ({ type, props: p || {}, children: children.flat() }),
     useState(init) { const i = idx++; if (!(i in hooks)) hooks[i] = typeof init === 'function' ? init() : init; return [hooks[i], (v) => { const nv = typeof v === 'function' ? v(hooks[i]) : v; if (nv !== hooks[i]) { hooks[i] = nv; rerender() } }] },
     useRef(init) { const i = idx++; if (!(i in hooks)) hooks[i] = { current: init }; return hooks[i] },
-    useCallback(fn) { idx++; return fn },
+    useCallback(fn, deps) { const i = idx++; const prev = hooks[i]; if (prev && prev.fn && deps && prev.deps && deps.length === prev.deps.length && deps.every((d, k) => d === prev.deps[k])) return prev.fn; hooks[i] = { fn, deps }; return fn },
     useEffect(fn, deps) { const i = idx++; const prev = effects[i]; effects[i] = { fn, deps, prevDeps: prev ? prev.prevDeps : undefined, cleanup: prev ? prev.cleanup : undefined }; effects.length = Math.max(effects.length, idx) },
     useLayoutEffect(fn, deps) { const i = idx++; const prev = effects[i]; effects[i] = { fn, deps, prevDeps: prev ? prev.prevDeps : undefined, cleanup: prev ? prev.cleanup : undefined }; effects.length = Math.max(effects.length, idx) },
   }
   return { react, mount(fn, p) { renderFn = fn; props = p; render() }, rerender, get tree() { return tree } }
 }
 let runtime = createRuntime()
+// Dispatch hooks to whichever runtime is currently rendering, so several
+// component instances (one per composer pane) can be mounted side by side.
+const active = { react: runtime.react }
 const reactProxy = {
   Fragment: Symbol('Fragment'),
-  createElement: (...a) => runtime.react.createElement(...a),
-  useState: (...a) => runtime.react.useState(...a),
-  useRef: (...a) => runtime.react.useRef(...a),
-  useCallback: (...a) => runtime.react.useCallback(...a),
-  useEffect: (...a) => runtime.react.useEffect(...a),
-  useLayoutEffect: (...a) => runtime.react.useLayoutEffect(...a),
+  createElement: (...a) => active.react.createElement(...a),
+  useState: (...a) => active.react.useState(...a),
+  useRef: (...a) => active.react.useRef(...a),
+  useCallback: (...a) => active.react.useCallback(...a),
+  useEffect: (...a) => active.react.useEffect(...a),
+  useLayoutEffect: (...a) => active.react.useLayoutEffect(...a),
 }
 const exports = definition.factory((name) => {
   if (name === 'react') return reactProxy
@@ -166,6 +191,145 @@ mic3.props.onClick({ preventDefault() {} })
 await sleep(100)
 assert.equal(rangeCalls, 1, 'fallback places caret at end only when there was no selection')
 console.log('ok fallback to end only when no selection exists')
+
+// --- multi-pane / multi-session (DSH 0.4) -----------------------------------
+function makeEditor(tag = 'DIV') {
+  const el = {
+    tagName: tag, focused: false, focusCalls: 0, parentElement: null,
+    contains(node) { return node === el },
+    focus() { el.focused = true; el.focusCalls += 1; activeElement = el },
+  }
+  return el
+}
+function makeSession(id, { lexical = null, input = null, editables = null } = {}) {
+  const node = {
+    id,
+    getAttribute(name) { return name === 'data-composer-session' ? id : null },
+    hasAttribute(name) { return name === 'data-composer-session' },
+    querySelector(selector) {
+      if (selector === '[data-lexical-editor="true"]') return lexical
+      if (selector === '[data-composer-input]') return input
+      return null
+    },
+    querySelectorAll(selector) {
+      if (selector === '[contenteditable="true"]') return editables || [lexical, input].filter(Boolean)
+      return []
+    },
+    parentElement: null,
+  }
+  return { node, id, lexical, input }
+}
+function makeClassList() {
+  const set = new Set()
+  return { add: (c) => set.add(c), remove: (c) => set.delete(c), contains: (c) => set.has(c) }
+}
+function makeQuestionField(sessionNode) {
+  const field = { classList: makeClassList(), isConnected: true, parentElement: sessionNode }
+  const textarea = { tagName: 'TEXTAREA', disabled: false, isConnected: true, parentElement: field }
+  return { textarea, field }
+}
+
+const editorA = makeEditor('DIV')
+const editorB = makeEditor('DIV')
+const editorE = makeEditor('DIV')
+const inputC = makeEditor('TEXTAREA')
+const inputE = makeEditor('TEXTAREA')
+const loneD = makeEditor('DIV')
+const sessionA = makeSession('A', { lexical: editorA })
+const sessionB = makeSession('B', { lexical: editorB })
+const sessionC = makeSession('C', { input: inputC })
+const sessionD = makeSession('D', { editables: [loneD] })
+const sessionE = makeSession('E', { lexical: editorE, input: inputE })
+editorA.parentElement = sessionA.node
+editorB.parentElement = sessionB.node
+editorE.parentElement = sessionE.node
+inputC.parentElement = sessionC.node
+inputE.parentElement = sessionE.node
+loneD.parentElement = sessionD.node
+sessionRoots = [sessionA, sessionB, sessionC, sessionD, sessionE]
+composerInputs = [inputC, inputE]
+
+// 4. composerEditor(sessionId): inside the matching [data-composer-session]:
+//    Lexical first, then [data-composer-input], then a lone contenteditable.
+assert.equal(exports.composerEditor('A'), editorA, 'session A lexical editor')
+assert.equal(exports.composerEditor('B'), editorB, 'session B lexical editor')
+assert.equal(exports.composerEditor('C'), inputC, 'session fallback: [data-composer-input]')
+assert.equal(exports.composerEditor('D'), loneD, 'session fallback: lone contenteditable')
+assert.equal(exports.composerEditor('E'), editorE, 'Lexical wins over [data-composer-input]')
+assert.equal(exports.composerEditor('missing'), null, 'unknown session never falls into another pane')
+activeElement = editorB
+assert.equal(exports.composerEditor(), editorB, 'no session id -> focused pane')
+activeElement = { tagName: 'BODY' }
+assert.equal(exports.composerEditor(), null, 'several panes and no focus/session -> do not guess')
+console.log('ok composerEditor(sessionId) resolves the right pane (lexical > data-composer-input > lone editable)')
+
+// 5. allComposerEditors covers every pane (both marked editor kinds).
+{
+  const allEditors = exports.allComposerEditors()
+  assert.equal(allEditors.length, 5, 'all five pane composers listed')
+  assert.equal(allEditors[0], editorA)
+  assert.equal(allEditors[1], editorB)
+  assert.equal(allEditors[2], editorE)
+  assert.equal(allEditors[3], inputC)
+  assert.equal(allEditors[4], inputE)
+}
+console.log('ok allComposerEditors returns every pane composer')
+
+// 6. trackCarets / saveCaretsNow traverse all composers, not only the first.
+activeElement = editorA
+selection.rangeCount = 1
+selection.anchorNode = editorA
+selection.focusNode = editorA
+exports.trackCarets()
+assert.ok(exports.rememberedCaret(editorA), 'trackCarets remembers the caret of pane A')
+activeElement = editorB
+selection.anchorNode = editorB
+selection.focusNode = editorB
+exports.trackCarets()
+assert.ok(exports.rememberedCaret(editorB), 'trackCarets remembers the caret of pane B too')
+activeElement = { tagName: 'BODY' }
+selection.anchorNode = editorA
+selection.focusNode = editorA
+inputC.selectionStart = 1
+inputC.selectionEnd = 3
+exports.saveCaretsNow()
+assert.ok(exports.rememberedCaret(editorA), 'saveCaretsNow captures pane A after focus left')
+assert.ok(exports.rememberedCaret(inputC), 'saveCaretsNow captures the [data-composer-input] pane too')
+console.log('ok trackCarets/saveCaretsNow cover all composer panes')
+
+// 7. questionField prefers the question card of the focused pane's session.
+const qa = makeQuestionField(sessionA.node)
+const qb = makeQuestionField(sessionB.node)
+questionAreas = [qa.textarea, qb.textarea]
+activeElement = editorB
+assert.equal(exports.questionField().textarea, qb.textarea, 'focused pane B -> question field B')
+activeElement = editorA
+assert.equal(exports.questionField().textarea, qa.textarea, 'focused pane A -> question field A')
+activeElement = { tagName: 'BODY' }
+assert.equal(exports.questionField().textarea, qa.textarea, 'no focused session -> first field')
+questionAreas = []
+console.log('ok questionField prefers the focused pane session')
+
+// 8. mainControllers supports multiple instances; the global shortcut picks the
+//    controller whose composer pane has focus.
+const rtA = createRuntime()
+const rtB = createRuntime()
+rtA.mount(exports.WeTypeVoiceButton, { locked: false, sessionId: 'A', onActiveChange: () => {}, inputActions: { submit() {} }, useInput: (s) => s({ draft: 'A' }) })
+rtB.mount(exports.WeTypeVoiceButton, { locked: false, sessionId: 'B', onActiveChange: () => {}, inputActions: { submit() {} }, useInput: (s) => s({ draft: 'B' }) })
+await sleep(30)
+rtA.rerender()
+rtB.rerender()
+await sleep(20)
+activeElement = editorB
+const triggerBefore = hostTriggerCalls
+for (const fn of [...(windowListeners.get('keydown') || [])]) {
+  fn({ ctrlKey: true, shiftKey: true, altKey: false, metaKey: false, code: 'KeyD', repeat: false, preventDefault() {}, stopPropagation() {} })
+}
+await sleep(500)
+assert.equal(hostTriggerCalls, triggerBefore + 1, 'shortcut triggered exactly one controller')
+assert.ok(findAll(rtB.tree, (n) => n.props && n.props['data-wetype-voice'] === 'listening').length >= 1, 'shortcut toggled the controller of the focused pane (B)')
+assert.equal(findAll(rtA.tree, (n) => n.props && n.props['data-wetype-voice'] === 'listening').length, 0, 'pane A stayed idle')
+console.log('ok multiple mainControllers; shortcut prefers the focused composer pane')
 
 console.log('CARET PRESERVE PASSED')
 process.exit(0)

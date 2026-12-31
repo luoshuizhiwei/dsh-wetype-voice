@@ -35,7 +35,7 @@
         # 微信输入法里「语音输入」的快捷键。本机 WeType 3.0.4.27 实测为 左Ctrl+F1；新版 Windows 默认 Ctrl+Win。
         # 可在插件详情页的配置页录入/自动探测/保存；保存后立即生效，无需重启。
         hotkey: "lctrl+f1"
-        # scan = 只发扫描码（最像物理按键）；vk = 只发虚拟键；both = 两种各发一次
+        # scan = 只发扫描码（最像物理按键）；vk = 只发虚拟键
         injectMode: "scan"
         # auto = 只允许宿主自身进程（DeepSeek Harness.exe）；list = 白名单；any = 不检查
         guard: "auto"

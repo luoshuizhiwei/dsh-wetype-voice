@@ -261,7 +261,9 @@ function Invoke-Hotkey {
     $skip = Test-Guard -Guard $Guard
     if ($null -ne $skip) { return "SKIP|$skip" }
 
-    $tokens = $Spec.ToLowerInvariant().Split('+') | Where-Object { $_ -ne '' }
+    # @(...) keeps a single-token chord ("f1") an array; without it PowerShell
+    # hands back a bare string and $tokens[$tokens.Count - 1] indexes a character.
+    $tokens = @($Spec.ToLowerInvariant().Split('+') | Where-Object { $_ -ne '' })
     if ($tokens.Count -eq 0) { return 'ERR|empty hotkey' }
 
     $main = $tokens[$tokens.Count - 1]
@@ -313,7 +315,8 @@ function Invoke-Hotkey {
 function Test-HotkeySpec {
     param([string] $Spec)
 
-    $tokens = $Spec.ToLowerInvariant().Split('+') | Where-Object { $_ -ne '' }
+    # @(...) keeps a single-token chord ("f1") an array; see Invoke-Hotkey.
+    $tokens = @($Spec.ToLowerInvariant().Split('+') | Where-Object { $_ -ne '' })
     if ($tokens.Count -eq 0) { return 'ERR|empty hotkey' }
     $main = $tokens[$tokens.Count - 1]
     if (-not $script:ScanCodes.ContainsKey($main)) { return "ERR|unknown key '$main'" }

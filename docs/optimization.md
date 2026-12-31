@@ -84,11 +84,13 @@
 
 ## 六、第三轮完善（2026-12-19 12:45–14:10，0.1.0 → 0.2.0）
 
+> **历史说明（2026-12-30 标注）**：本节记录的是 **0.2.0 当时的行为**，其中自动发送的触发时机已被后续版本修正——**0.2.1 起，自动发送只在点击 DSH 听写状态行上的「完成」按钮时触发**；点微信输入法自己的「完成」、静音自动收尾、再点麦克风或左侧停止方块都不会发送。当前行为与配置以 [README.md](../README.md) 为准。
+
 用户指示「继续将这个插件完善」。本轮把 §四 清单里的高价值项做掉，全部默认安全、缺服务可降级。
 
 ### 1. 说完自动发送（默认关）
 - Host `status` 新增 `autoSend`（默认 `false`）、`autoSendDelayMs`（默认 `600`，0–3000）；`save` 接受并校验这两个字段，写入覆盖文件 `~/.dsh/wetype-voice.json`。
-- Client `WeTypeVoiceButton` 通过标准 props `inputActions.submit()` 提交草稿、`useInput(s => s.draft)` 读取草稿；开始听写时记下开始前草稿，结束（点「完成」/再点按钮，或微信输入法静音自动收尾）后若 `autoSend` 开且草稿非空且与开始前不同，延迟 `autoSendDelayMs` 后提交一次。延迟期间再点一次麦克风可取消本次发送；草稿没变化不会发；拿不到 `inputActions` 时显示错误提示、文字留在草稿。
+- Client `WeTypeVoiceButton` 通过标准 props `inputActions.submit()` 提交草稿、`useInput(s => s.draft)` 读取草稿；开始听写时记下开始前草稿。**（0.2.0 历史行为，0.2.1 起已修正：只有 DSH「完成」按钮会触发自动发送）** 当时所有结束路径（点「完成」/再点按钮，或微信输入法静音自动收尾）都会在 `autoSend` 开且草稿非空且与开始前不同时，延迟 `autoSendDelayMs` 后提交一次。延迟期间再点一次麦克风可取消本次发送；草稿没变化不会发；拿不到 `inputActions` 时显示错误提示、文字留在草稿。
 - 默认关：未勾选时文字只留在草稿，和上一轮行为一致。
 
 ### 2. 全局快捷键 Ctrl+Shift+D（开始/结束听写）
@@ -109,7 +111,7 @@
 ### 6. 测试与证据
 - `tests/host-smoke.mjs` 新增：`autoSend`/`autoSendDelayMs` 默认值与保存/校验（9999、-1、字符串被拒）、`verified` 写入、`versionChanged` 检出与保存清除。
 - `tests/client-load.mjs` 新增：`shortcuts.register` 被调用且 id/默认键正确、`resolve().run()` 延迟 350ms 后发 `trigger`、600ms 防抖、DOM 兜底 `keydown` 触发、无 shortcuts 服务仍正常注册槽位、apply 时加载 status。
-- 新增 `tests/button-autosend.mjs`：用极简 hooks 运行时驱动真实 `WeTypeVoiceButton`/`WeTypeConfigForm`，覆盖自动发送关=永不提交、开=提交一次、草稿未变不提交、静音收尾也提交、延迟内点击取消、错误 toast、配置页渲染自动发送控件+升级提示条+快捷键说明。全部用 mock host，不发真实消息。
+- 新增 `tests/button-autosend.mjs`：用极简 hooks 运行时驱动真实 `WeTypeVoiceButton`/`WeTypeConfigForm`，覆盖自动发送关=永不提交、开=提交一次、草稿未变不提交、静音收尾也提交（**0.2.0 当时的行为；0.2.1 起改为静音收尾不提交**）、延迟内点击取消、错误 toast、配置页渲染自动发送控件+升级提示条+快捷键说明。全部用 mock host，不发真实消息。
 - 结果：三套测试全部 PASS（证据 `evidence/host-smoke.txt`、`client-load.txt`、`button-autosend.txt`）；`node --check` index.js/client.js 通过；`injector.ps1` BOM 保留。
 - 实机：插件已升到 0.2.0 并重载；点麦克风开始/结束、右键进插件页、Ctrl+Shift+D 开始/结束、`verified` 记录均实测通过。测试结束状态：`state.listening=false`，`autoSend=false`（默认关，覆盖文件里未写入该字段），`triggers=7`，草稿未发测试消息。
 

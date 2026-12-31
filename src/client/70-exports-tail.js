@@ -1,0 +1,24 @@
+		exports.name = name;
+		exports.inject = inject;
+		exports.SLOT = SLOT;
+		exports.OVERLAY_SLOT = OVERLAY_SLOT;
+		exports.CONFIG_SLOT = CONFIG_SLOT;
+		exports.CONFIG_KEY = CONFIG_KEY;
+		exports.WeTypeVoiceButton = WeTypeVoiceButton;
+		exports.QuestionVoiceMic = QuestionVoiceMic;
+		exports.WeTypeConfigForm = WeTypeConfigForm;
+		exports.ENDPOINT = ENDPOINT;
+		exports.composerEditor = composerEditor;
+		exports.allComposerEditors = allComposerEditors;
+		exports.questionField = questionField;
+		exports.awayDuplicateFix = awayDuplicateFix;
+		exports.currentSentencePrefix = currentSentencePrefix;
+		exports.dictatedSentencePrefix = dictatedSentencePrefix;
+		exports.trackCarets = trackCarets;
+		exports.saveCaretsNow = saveCaretsNow;
+		exports.rememberedCaret = rememberedCaret;
+		exports.useLocale = useLocale;
+		exports.apply = apply;
+		return module.exports;
+	}
+});
